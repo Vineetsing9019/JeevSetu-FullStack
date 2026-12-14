@@ -1,0 +1,196 @@
+package com.jeevsetu.services;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.jeevsetu.dto.Dtos.AdminUserDto;
+import com.jeevsetu.dto.Dtos.CaseDto;
+import com.jeevsetu.dto.Dtos.FlagDto;
+import com.jeevsetu.dto.Dtos.UserDto;
+import com.jeevsetu.dto.Forms.RemoveForm;
+import com.jeevsetu.models.CaseFlag;
+import com.jeevsetu.models.CaseStatus;
+import com.jeevsetu.models.RescueCase;
+import com.jeevsetu.models.User;
+import com.jeevsetu.repositories.CaseFlagRepository;
+import com.jeevsetu.repositories.RescueCaseRepository;
+import com.jeevsetu.repositories.UserRepository;
+
+// Admin screens: numbers, "reported as fake" list, keep / remove / restore, users
+@Service
+public class AdminService {
+
+    @Autowired
+    private RescueCaseRepository caseRepository;
+
+    @Autowired
+    private CaseFlagRepository flagRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private CaseService caseService;
+
+    @Autowired
+    private NotificationService notificationService;
+
+    @Autowired
+    private CaseMapper mapper;
+
+    // flagged = not removed, at least one flag, and the admin has not checked it yet
+    private boolean isFlagged(RescueCase c) {
+        return !c.isRemoved() && c.getFlagCount() > 0 && !c.isReviewed();
+    }
+
+    // the admin's numbers: each one is a SQL COUNT, so no SOS rows are loaded
+    public Map<String, Long> stats() {
+        Map<String, Long> body = new LinkedHashMap<>();
+        body.put("needHelp", caseRepository.countByRemovedFalseAndStatus(CaseStatus.OPEN));
+        body.put("beingHelped", caseRepository.countByRemovedFalseAndStatusIn(List.of(CaseStatus.GOING, CaseStatus.AT_VET)));
+        body.put("safe", caseRepository.countByRemovedFalseAndStatus(CaseStatus.SAFE));
+        body.put("closed", caseRepository.countByRemovedFalseAndStatus(CaseStatus.CLOSED));
+        body.put("removed", caseRepository.countByRemovedTrue());
+        body.put("flagged", caseRepository.countByRemovedFalseAndFlagCountGreaterThanAndReviewedFalse(0));
+        body.put("users", userRepository.count());
+        body.put("blockedUsers", userRepository.countByActiveFalse());
+        return body;
+    }
+
+    // all SOS (status default ALL), removed = "true" / "false" / null for both. Newest first.
+    @Transactional(readOnly = true)
+    public List<CaseDto> cases(User admin, String status, String removed) {
+        List<CaseStatus> wanted = CaseService.statusesFor(status == null ? "ALL" : status);
+        if (removed != null && !removed.equals("true") && !removed.equals("false")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a valid option.");
+        }
+        List<RescueCase> result = new ArrayList<>();
+        for (RescueCase c : caseRepository.findAllWithPeople()) {
+            if (!wanted.contains(c.getStatus())) continue;
+            if (removed != null && c.isRemoved() != removed.equals("true")) continue;
+            result.add(c);
+        }
+        result.sort((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()));
+        return mapper.cases(result, admin, null, null);
+    }
+
+    // most flags first
+    @Transactional(readOnly = true)
+    public List<CaseDto> flagged(User admin) {
+        List<RescueCase> result = new ArrayList<>();
+        for (RescueCase c : caseRepository.findAllWithPeople()) {
+            if (isFlagged(c)) {
+                result.add(c);
+            }
+        }
+        result.sort((a, b) -> {
+            if (a.getFlagCount() != b.getFlagCount()) {
+                return b.getFlagCount() - a.getFlagCount();
+            }
+            return b.getCreatedAt().compareTo(a.getCreatedAt());
+        });
+        return mapper.cases(result, admin, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FlagDto> flags(Long caseId) {
+        caseService.load(caseId);       // 404 if there is no such SOS
+        List<FlagDto> result = new ArrayList<>();
+        for (CaseFlag f : flagRepository.findByRescueCaseIdOrderByIdAsc(caseId)) {
+            result.add(new FlagDto(mapper.person(f.getUser()), f.getReason(), f.getCreatedAt()));
+        }
+        return result;
+    }
+
+    // "Keep, it's real": the flags are deleted and nobody can flag it again
+    @Transactional
+    public CaseDto keep(Long id, User admin) {
+        RescueCase c = caseService.load(id);
+        flagRepository.deleteAll(flagRepository.findByRescueCaseIdOrderByIdAsc(id));
+        c.setFlagCount(0);
+        c.setReviewed(true);
+        return mapper.caseDto(c, admin, null, null);
+    }
+
+    // soft hide: nothing is deleted, the reporter is told why.
+    // reviewed = true: the admin has judged this SOS, so it never goes back to the "Reported as fake" list
+    // (not even after Restore) and nobody can report it as fake again. The old flags stay as history.
+    @Transactional
+    public CaseDto remove(Long id, User admin, RemoveForm form) {
+        RescueCase c = caseService.load(id);
+        if (c.isRemoved()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This SOS is already removed.");
+        }
+        c.setRemoved(true);
+        c.setRemovedReason(form.reason());
+        c.setReviewed(true);
+        notificationService.notify(c.getReporter(),
+                "Your " + c.getTitle() + " SOS was removed by the admin: " + form.reason(), "/case/" + c.getId());
+        return mapper.caseDto(c, admin, null, null);
+    }
+
+    @Transactional
+    public CaseDto restore(Long id, User admin) {
+        RescueCase c = caseService.load(id);
+        if (!c.isRemoved()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This SOS is not removed.");
+        }
+        c.setRemoved(false);
+        c.setRemovedReason(null);
+        c.setReviewed(true);        // checked by the admin: not back in the fake list
+        notificationService.notify(c.getReporter(), "Your " + c.getTitle() + " SOS is visible again.", "/case/" + c.getId());
+        return mapper.caseDto(c, admin, null, null);
+    }
+
+    // turns rows of [userId, count] from a GROUP BY query into a map: userId -> count
+    private Map<Long, Long> toMap(List<Object[]> rows) {
+        Map<Long, Long> map = new HashMap<>();
+        for (Object[] row : rows) {
+            map.put((Long) row[0], (Long) row[1]);
+        }
+        return map;
+    }
+
+    // users list with search (name or email contains q).
+    // The "reported" and "helped" numbers come from 2 GROUP BY queries for everyone (not 2 queries per user).
+    @Transactional(readOnly = true)
+    public List<AdminUserDto> users(String q) {
+        String search = q == null ? "" : q.trim().toLowerCase();
+        Map<Long, Long> reportsByUser = toMap(caseRepository.countReportsPerUser());
+        Map<Long, Long> helpsByUser = toMap(caseRepository.countHelpsPerUser());
+        List<AdminUserDto> result = new ArrayList<>();
+        for (User u : userRepository.findAllByOrderByIdAsc()) {
+            boolean match = search.isEmpty()
+                    || u.getName().toLowerCase().contains(search)
+                    || u.getEmail().toLowerCase().contains(search);
+            if (!match) continue;
+            int reports = reportsByUser.getOrDefault(u.getId(), 0L).intValue();
+            int helped = helpsByUser.getOrDefault(u.getId(), 0L).intValue();
+            result.add(new AdminUserDto(u.getId(), u.getName(), u.getEmail(), u.getPhone(), u.getCity(), u.getAddress(),
+                    u.getRole().name(), u.getLatitude(), u.getLongitude(), u.getLocationName(),
+                    u.isActive(), u.getCreatedAt(), reports, helped));
+        }
+        return result;
+    }
+
+    // block / unblock (a blocked user's token stops working at once)
+    @Transactional
+    public UserDto toggleActive(Long id, User admin) {
+        User u = userRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found."));
+        if (u.getId().equals(admin.getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You can't block yourself.");
+        }
+        u.setActive(!u.isActive());
+        return mapper.user(userRepository.save(u));
+    }
+}

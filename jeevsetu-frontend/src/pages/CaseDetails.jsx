@@ -1,0 +1,512 @@
+// One SOS, like a product page: photo, progress tracker, where, what to do.
+// Only one main button at the bottom, and it changes with the step (see PLAN.md 3.1). Extras sit behind ⋯.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { api, query, useFresh } from '../api';
+import { useAuth } from '../auth';
+import { useViewer } from '../location';
+import { useToast } from '../toast';
+import { Camera, cameraWorks } from '../camera';
+import {
+  ACTIVE, CLINIC_TYPES, CLOSE_REASONS, SAFE_FIRST, WILD_TEXT, caseTitle, closeReasonLabel, firstName, placeText, tipsFor,
+} from '../meta';
+import { CHOOSE, CLINIC_OTHER, FLAG_REASON, NOTE, REMOVE_REASON, UPDATE_TEXT, checkPhoto } from '../rules';
+import { directionsLink, fmtKm, timeAgo } from '../geo';
+import { dataUrlToBlob, shrinkImage } from '../photo';
+import { whatsappLink } from '../shell';
+import { CaseMap } from '../map';
+import {
+  AppBar, Body, Button, CasePhoto, DemoTag, Empty, Field, Fold, Foot, Icon, LinkButton, LoadError, Loading, MoreButton,
+  Pick, Row, Screen, Sheet, Tag, Timeline, Tracker, UrgencyTag, useTitle,
+} from '../ui';
+
+export default function CaseDetails() {
+  const { id } = useParams();
+  const { user, isAdmin } = useAuth();
+  const { viewer, knowsPlace } = useViewer();
+  const toast = useToast();
+  const nav = useNavigate();
+  const here = useLocation();
+  const [data, setData] = useState(null); // { case, updates, nearClinics }
+  const [error, setError] = useState('');
+  const [flags, setFlags] = useState([]); // admin only: who reported it as fake, and why
+  const [sheet, setSheet] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const c = data?.case;
+  useTitle(c ? caseTitle(c) : 'SOS');
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api('/cases/' + id + query({ lat: viewer.lat, lng: viewer.lng }));
+      setData(d);
+      setError('');
+      if (isAdmin && d.case.flagCount > 0) setFlags(await api('/admin/cases/' + id + '/flags'));
+      else setFlags([]);
+    } catch (e) {
+      setError(e.status === 404 ? 'not-found' : e.message);
+    }
+  }, [id, viewer.lat, viewer.lng, isAdmin]);
+  useEffect(() => { load(); }, [load]);
+  useFresh(load);
+
+  // Live updates: while the SOS is still active and no pop-up is open, load it again every 30 seconds
+  // (only while the tab is visible), so the reporter sees "Priya is going", "reached", "At the vet" appear.
+  const live = !!c && ACTIVE.includes(c.status) && !c.removed;
+  useEffect(() => {
+    if (!live || sheet) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [live, sheet, load]);
+
+  const shut = () => setSheet(null);
+
+  // Runs one action (I'm going, I've reached ...). On success: banner, close the sheet, load the SOS again.
+  async function act(path, options, title, body) {
+    setBusy(true);
+    try {
+      await api(path, options);
+      shut();
+      toast.show(title, 'success', body);
+      await load();
+      return true;
+    } catch (e) {
+      toast.show(e.message, 'danger');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error === 'not-found') {
+    return (
+      <Screen>
+        <AppBar title="SOS" />
+        <Body>
+          <Empty emoji="🔍" title="SOS not found" text="It may have been removed by the admin.">
+            <Button onClick={() => nav('/')}>Go home</Button>
+          </Empty>
+        </Body>
+      </Screen>
+    );
+  }
+  if (!c) {
+    return (
+      <Screen>
+        <AppBar title="SOS details" />
+        <Body>{error ? <LoadError message={error} onRetry={load} /> : <Loading />}</Body>
+      </Screen>
+    );
+  }
+
+  const isReporter = !!user && c.reporter?.id === user.id;
+  const isHelper = !!user && c.helper?.id === user.id;
+  const active = ACTIVE.includes(c.status) && !c.removed;
+  const flagged = c.flagCount > 0 && !c.reviewed;
+  const who = (p) => (p && user && p.id === user.id ? 'You' : firstName(p?.name || 'Someone'));
+  const clinicName = c.clinic?.name || c.clinicOther || 'a vet clinic';
+  const dirs = directionsLink(c.latitude, c.longitude);
+  const share = whatsappLink(c);
+  // a guest on the default demo place is not really there, so "100 m away" would be wrong
+  const km = knowsPlace ? c.distanceKm : null;
+
+  // One sentence that says where things stand.
+  let statusLine = '';
+  if (c.status === 'OPEN') statusLine = `Nobody is going yet. ${who(c.reporter)} reported it ${timeAgo(c.createdAt)}.`;
+  if (c.status === 'GOING') {
+    statusLine = isHelper
+      ? (c.reached ? 'You reached the spot. Follow the first aid tips below.' : 'You are going. Tap “I’ve reached” when you get there.')
+      : `${who(c.helper)} is going${c.reached ? ' and reached the spot' : ''}.`;
+  }
+  if (c.status === 'AT_VET') statusLine = `At ${clinicName}. ${who(c.helper)} took it there.`;
+  if (c.status === 'SAFE') statusLine = 'Safe now 💚 Thank you, everyone!';
+  if (c.status === 'CLOSED') statusLine = `Closed: ${closeReasonLabel(c.closeReason)}.`;
+
+  /* ---------- the one main button (changes with the step) ---------- */
+  const go = (path, title, body) => act(`/cases/${c.id}/${path}`, { method: 'PUT' }, title, body);
+  let foot = null;
+  if (!user) {
+    if (active) foot = <Button block onClick={() => nav('/login', { state: { from: here.pathname } })}>Log in to help</Button>;
+  } else if (isAdmin) {
+    if (c.removed) {
+      foot = <Button block icon="restore" busy={busy} onClick={() => act(`/admin/cases/${c.id}/restore`, { method: 'PUT' }, 'SOS restored', 'Everyone can see it again.')}>Restore</Button>;
+    } else if (flagged) {
+      foot = (
+        <>
+          <Button variant="line" onClick={() => setSheet('remove')}>Remove</Button>
+          <Button block busy={busy} onClick={() => act(`/admin/cases/${c.id}/keep`, { method: 'PUT' }, "Kept, it's real", 'The fake-report flags were cleared.')}>Keep, it's real</Button>
+        </>
+      );
+    }
+  } else if (!c.removed) {
+    if (c.status === 'OPEN') {
+      foot = isReporter
+        ? <LinkButton variant="primary" block icon="chat" href={share}>Ask friends on WhatsApp</LinkButton>
+        : (<><LinkButton icon="share" href={share}>Share</LinkButton><Button block onClick={() => setSheet('going')}>I'm going to help</Button></>);
+    } else if (c.status === 'GOING' && isHelper) {
+      foot = c.reached
+        ? (<><Button variant="line" icon="edit" onClick={() => setSheet('update')}>Update</Button><Button block onClick={() => setSheet('vet')}>I took it to a vet</Button></>)
+        : (<><LinkButton icon="nav" href={dirs}>Directions</LinkButton><Button block busy={busy} onClick={() => go('reached', '📍 You reached', 'Check the first aid tips on this page.')}>I've reached</Button></>);
+    } else if (c.status === 'GOING' && isReporter) {
+      foot = <Button block icon="edit" onClick={() => setSheet('update')}>Add update</Button>;
+    } else if (c.status === 'AT_VET' && (isHelper || isReporter)) {
+      foot = <Button block onClick={() => setSheet('safe')}>It's safe now</Button>;
+    }
+  }
+
+  /* ---------- extra options, hidden behind ⋯ ---------- */
+  const more = [
+    <Row key="wa" icon="chat" title="Share on WhatsApp" href={share} onClick={shut} />,
+    <Row key="map" icon="nav" title="Open in Google Maps" href={dirs} onClick={shut} />,
+  ];
+  const updateInFoot = (c.status === 'GOING' && isReporter) || (c.status === 'GOING' && isHelper && c.reached);
+  if (user && active && !updateInFoot) more.push(<Row key="upd" icon="edit" title="Add an update" onClick={() => setSheet('update')} />);
+  if (!isAdmin && isHelper && c.status === 'GOING') {
+    more.push(<Row key="safe" icon="check" title="It's safe, no vet needed" onClick={() => setSheet('safe')} />);
+    more.push(<Row key="rel" icon="stop" title="I can't go anymore" sub="Someone else can help instead" onClick={() => setSheet('release')} />);
+  }
+  if (!isAdmin && isReporter && c.status === 'GOING') more.push(<Row key="rsafe" icon="check" title="It's safe now" onClick={() => setSheet('safe')} />);
+  if (!isAdmin && isReporter && c.status === 'OPEN' && !c.removed) more.push(<Row key="close" icon="close" title="Close this SOS" onClick={() => setSheet('close')} />);
+  if (user && !isAdmin && !isReporter && !c.flaggedByMe && !c.reviewed && !c.removed) {
+    more.push(<Row key="fake" icon="flag" title="Report as fake" onClick={() => setSheet('fake')} />);
+  }
+  if (isAdmin && !c.removed) {
+    if (c.status === 'GOING' || c.status === 'AT_VET') more.push(<Row key="asafe" icon="check" title="Mark as safe" onClick={() => setSheet('safe')} />);
+    if (c.status === 'OPEN') more.push(<Row key="aclose" icon="close" title="Close this SOS" onClick={() => setSheet('close')} />);
+    if (!flagged) more.push(<Row key="rm" icon="trash" title="Remove this SOS" danger onClick={() => setSheet('remove')} />);
+  }
+
+  return (
+    <Screen>
+      <AppBar title="SOS details" sub={c.code} right={<MoreButton onClick={() => setSheet('more')} />} />
+      <Body>
+        <CasePhoto c={c} />
+        <div className="case-head">
+          <h1>{caseTitle(c)}</h1>
+          <div className="case-head-meta">
+            <UrgencyTag urgency={c.urgency} />
+            {c.demo && <DemoTag />}
+            <span>{km != null ? `${fmtKm(km)} away · ` : ''}{timeAgo(c.createdAt)}</span>
+          </div>
+        </div>
+
+        {c.removed && (
+          <div className="notice grey"><b>Removed by the admin</b><span>{c.removedReason || 'This was a fake or copied report.'}</span></div>
+        )}
+        {isAdmin && flagged && (
+          <section className="box flag-box">
+            <h3 className="box-title">⚑ Reported as fake by {c.flagCount} {c.flagCount === 1 ? 'person' : 'people'}</h3>
+            {flags.map((f) => (
+              <p key={f.user.id + f.createdAt} className="flag-line"><b>{f.user.name}</b>: {f.reason || 'No reason given'} <small>{timeAgo(f.createdAt)}</small></p>
+            ))}
+          </section>
+        )}
+        {c.wild && (
+          <div className="notice amber wild"><b>⚠️ Wild animal</b><span>{WILD_TEXT} <Link to="/helplines">See helplines</Link></span></div>
+        )}
+
+        <section className="box">
+          {c.status !== 'CLOSED' && <Tracker status={c.status} />}
+          <p className={`status-line s-${c.status.toLowerCase()}`}>{statusLine}</p>
+        </section>
+
+        {c.status === 'SAFE' && c.safeNote && (
+          <section className="box">
+            <h3 className="box-title">How it is now</h3>
+            <p className="quote">“{c.safeNote}”</p>
+          </section>
+        )}
+
+        <section className="box">
+          <h3 className="box-title">Where</h3>
+          <a className="place-row" href={dirs} target="_blank" rel="noreferrer">
+            <span className="row-icon"><Icon name="pin" /></span>
+            <span className="row-main">
+              <b>{placeText(c)}</b>
+              <small>{km != null ? `${fmtKm(km)} from you · ` : ''}Get directions in Google Maps</small>
+            </span>
+            <Icon name="right" size={18} className="row-chev" />
+          </a>
+          <CaseMap cases={[c]} viewer={viewer} showMe={false} still height={150} maxZoom={15} />
+        </section>
+
+        {c.note && (
+          <section className="box">
+            <h3 className="box-title">What {who(c.reporter) === 'You' ? 'you' : who(c.reporter)} saw</h3>
+            <p className="quote">“{c.note}”</p>
+          </section>
+        )}
+
+        <div className="group">
+          {active && (
+            <Fold icon="🦺" title="Make it safe first" sub="For you and the animal" open={!c.wild && isHelper && !c.reached}>
+              <ul className="tips">{SAFE_FIRST.map((t) => <li key={t}>{t}</li>)}</ul>
+            </Fold>
+          )}
+          {!c.wild && (
+            <Fold key={`aid-${isHelper && c.reached}`} icon="🩹" title="First aid until help comes" open={isHelper && c.reached && c.status === 'GOING'}>
+              <ul className="tips">{tipsFor(c.problem).map((t) => <li key={t}>{t}</li>)}</ul>
+            </Fold>
+          )}
+          <Fold icon="🕒" title="All updates" sub={`${data.updates.length} so far`}>
+            {data.updates.length ? <Timeline updates={data.updates} locked={c.removed} /> : <p className="hint">No updates yet.</p>}
+          </Fold>
+          {data.nearClinics.length > 0 && (
+            <Fold icon="🏥" title="Vet clinics nearby" sub={`Nearest is ${fmtKm(data.nearClinics[0].distanceKm)} from the animal`}>
+              {data.nearClinics.map((k) => (
+                <Link key={k.id} className="lrow" to={`/clinics/${k.id}`}>
+                  <span className="row-main"><b>{k.name}</b><small>{CLINIC_TYPES[k.type]}{k.open24h ? ' · Open 24x7' : ''}</small></span>
+                  <span className="row-value">{fmtKm(k.distanceKm)}</span>
+                </Link>
+              ))}
+            </Fold>
+          )}
+        </div>
+        <p className="version">Reported by {who(c.reporter)}{c.helper ? ` · Helper: ${who(c.helper)}` : ''}</p>
+      </Body>
+      {foot && <Foot>{foot}</Foot>}
+
+      <Sheet open={sheet === 'more'} onClose={shut} title="More options">
+        <div className="group flat">{more}</div>
+      </Sheet>
+
+      <Sheet open={sheet === 'going'} onClose={shut} title="Before you go"
+        foot={<Button block busy={busy} onClick={() => go('help', '🙏 Thank you!', 'Everyone can see you are going. Tap Directions to start.')}>Yes, I'm going</Button>}>
+        <p className="sheet-text">
+          The animal is {c.distanceKm != null ? <b>{fmtKm(c.distanceKm)}</b> : 'near'} {c.distanceKm != null ? 'away' : ''}. Everyone will see that you are going.
+        </p>
+        {c.wild && <p className="notice amber wild-inline">{WILD_TEXT}</p>}
+        <p className="sheet-label">Make it safe first</p>
+        <ul className="tips">{SAFE_FIRST.map((t) => <li key={t}>{t}</li>)}</ul>
+      </Sheet>
+
+      <Sheet open={sheet === 'release'} onClose={shut} title="Can't go anymore?"
+        foot={(
+          <>
+            <Button variant="line" busy={busy} onClick={() => go('release', 'Okay, no problem', 'Others can see this animal needs a helper again.')}>I can't go</Button>
+            <Button block onClick={shut}>I'll still go</Button>
+          </>
+        )}>
+        <p className="sheet-text">The SOS goes back to "Needs help" so someone else can go.</p>
+      </Sheet>
+
+      {sheet === 'update' && <UpdateSheet c={c} busy={busy} setBusy={setBusy} onClose={shut} onDone={load} />}
+      {sheet === 'vet' && <VetSheet c={c} near={data.nearClinics} busy={busy} act={act} onClose={shut} />}
+      {sheet === 'safe' && <SafeSheet c={c} busy={busy} act={act} onClose={shut} />}
+      {sheet === 'close' && <CloseSheet c={c} busy={busy} act={act} onClose={shut} />}
+      {sheet === 'fake' && <FakeSheet c={c} busy={busy} setBusy={setBusy} onClose={shut} onDone={load} />}
+      {sheet === 'remove' && <RemoveSheet c={c} busy={busy} act={act} onClose={shut} />}
+    </Screen>
+  );
+}
+
+/* ---------- Add update: text (2-500) and an optional photo ---------- */
+function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
+  const toast = useToast();
+  const { register, handleSubmit, formState: { errors } } = useForm();
+  const [photo, setPhoto] = useState(null); // { blob, url }
+  const [photoErr, setPhotoErr] = useState('');
+  const fileRef = useRef(null);
+  const [cam, setCam] = useState(false);
+
+  // free the old preview from memory when the photo changes or the sheet closes
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
+
+  const keepPhoto = (blob) => {
+    const problemText = checkPhoto(blob);
+    if (problemText) { setPhotoErr(problemText); return; }
+    setPhoto({ blob, url: URL.createObjectURL(blob) });
+    setPhotoErr('');
+  };
+  const onFile = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      keepPhoto(await shrinkImage(f, 1000));
+    } catch {
+      setPhotoErr('Photo must be a JPG, PNG or WEBP image.');
+    }
+  };
+
+  async function post(form) {
+    const data = new FormData();
+    data.append('text', form.text);
+    if (photo) data.append('photo', photo.blob, 'update.jpg');
+    setBusy(true);
+    try {
+      await api(`/cases/${c.id}/updates`, { method: 'POST', body: data });
+      onClose();
+      toast.show('Update posted', 'success');
+      onDone();
+    } catch (e) {
+      toast.show(e.message, 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet open onClose={onClose} title="Add an update"
+      foot={<Button block type="submit" form="update-form" busy={busy}>Post update</Button>}>
+      <form id="update-form" onSubmit={handleSubmit(post)} noValidate>
+        <Field label="What is happening?" error={errors.text?.message}>
+          <textarea className="input" rows={3} maxLength={500} placeholder="e.g. Gave it water. Waiting for an auto." {...register('text', UPDATE_TEXT)} />
+        </Field>
+      </form>
+      <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+      {photo && <img className="sheet-photo" src={photo.url} alt="" />}
+      {photoErr && <p className="form-error">{photoErr}</p>}
+      <Button variant="text" size="sm" icon="camera" onClick={() => (cameraWorks() ? setCam(true) : fileRef.current?.click())}>
+        {photo ? 'Change photo' : 'Add a photo (optional)'}
+      </Button>
+      <Camera open={cam} max={1000} onClose={() => setCam(false)}
+        onGallery={() => { setCam(false); fileRef.current?.click(); }}
+        onShot={(url) => { keepPhoto(dataUrlToBlob(url)); setCam(false); }} />
+    </Sheet>
+  );
+}
+
+/* ---------- Took it to a vet: pick a clinic, or type its name ---------- */
+function VetSheet({ c, near, busy, act, onClose }) {
+  const [list, setList] = useState(near);
+  const { register, handleSubmit, setValue, watch, getValues, formState: { errors } } = useForm({ defaultValues: { pick: '', clinicOther: '' } });
+  useEffect(() => { register('pick', CHOOSE); }, [register]);
+  const pick = watch('pick');
+
+  // more clinics, nearest to the animal first
+  useEffect(() => {
+    api('/clinics' + query({ lat: c.latitude, lng: c.longitude })).then((all) => setList(all.slice(0, 8))).catch(() => {});
+  }, [c.latitude, c.longitude]);
+
+  const save = (form) => {
+    const body = form.pick === 'other' ? { clinicOther: form.clinicOther } : { clinicId: Number(form.pick) };
+    act(`/cases/${c.id}/at-vet`, { method: 'PUT', body }, '🏥 Great work!', 'Mark it safe when the vet is done.');
+  };
+
+  return (
+    <Sheet open onClose={onClose} title="Which clinic?"
+      foot={<Button block type="submit" form="vet-form" busy={busy}>Save</Button>}>
+      <form id="vet-form" onSubmit={handleSubmit(save)} noValidate>
+        {list.map((k) => (
+          <Pick key={k.id} on={pick === String(k.id)} icon="🏥" title={k.name}
+            sub={`${CLINIC_TYPES[k.type]}${k.distanceKm != null ? ` · ${fmtKm(k.distanceKm)}` : ''}`}
+            onClick={() => setValue('pick', String(k.id), { shouldValidate: true })} />
+        ))}
+        <Pick on={pick === 'other'} icon="➕" title="Another clinic" onClick={() => setValue('pick', 'other', { shouldValidate: true })} />
+        {errors.pick && <p className="field-error">Pick a clinic or type its name.</p>}
+        {pick === 'other' && (
+          <Field label="Clinic name" error={errors.clinicOther?.message}>
+            <input className="input" autoFocus maxLength={100} placeholder="e.g. Ambernath gaushala"
+              {...register('clinicOther', {
+                // only needed when "Another clinic" is picked
+                validate: (v) => getValues('pick') !== 'other' || CLINIC_OTHER.validate(v),
+                setValueAs: CLINIC_OTHER.setValueAs,
+              })} />
+          </Field>
+        )}
+      </form>
+    </Sheet>
+  );
+}
+
+/* ---------- It's safe now: optional note (max 300) ---------- */
+function SafeSheet({ c, busy, act, onClose }) {
+  const { register, handleSubmit, formState: { errors } } = useForm();
+  const save = (form) => act(`/cases/${c.id}/safe`, { method: 'PUT', body: { note: form.note || null } }, '💚 Marked safe', 'Thank you for helping!');
+  return (
+    <Sheet open onClose={onClose} title="Is it safe now?"
+      foot={<Button block type="submit" form="safe-form" busy={busy}>Mark safe</Button>}>
+      <form id="safe-form" onSubmit={handleSubmit(save)} noValidate>
+        <Field label="How is it now? (optional)" error={errors.note?.message}>
+          <textarea className="input" rows={3} maxLength={300} placeholder="e.g. Wound cleaned, back on its street." {...register('note', NOTE)} />
+        </Field>
+      </form>
+    </Sheet>
+  );
+}
+
+/* ---------- Close this SOS: a reason. "Keep it open" is the main button, Close is outlined ---------- */
+function CloseSheet({ c, busy, act, onClose }) {
+  const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm({ defaultValues: { reason: '' } });
+  useEffect(() => { register('reason', CHOOSE); }, [register]);
+  const reason = watch('reason');
+  const save = (form) => act(`/cases/${c.id}/close`, { method: 'PUT', body: { reason: form.reason } }, 'SOS closed');
+  return (
+    <Sheet open onClose={onClose} title="Close this SOS?"
+      foot={(
+        <>
+          <Button variant="line" type="submit" form="close-form" busy={busy}>Close SOS</Button>
+          <Button block onClick={onClose}>Keep it open</Button>
+        </>
+      )}>
+      <form id="close-form" onSubmit={handleSubmit(save)} noValidate>
+        <p className="sheet-text">Why are you closing it?</p>
+        {CLOSE_REASONS.map((r) => (
+          <Pick key={r.id} on={reason === r.id} title={r.label} onClick={() => setValue('reason', r.id, { shouldValidate: true })} />
+        ))}
+        {errors.reason && <p className="field-error">Choose a reason.</p>}
+      </form>
+    </Sheet>
+  );
+}
+
+/* ---------- Report as fake: optional reason. "Cancel" is the main button, Report is outlined ---------- */
+function FakeSheet({ c, busy, setBusy, onClose, onDone }) {
+  const toast = useToast();
+  const { register, handleSubmit, formState: { errors } } = useForm();
+  async function save(form) {
+    setBusy(true);
+    try {
+      const res = await api(`/cases/${c.id}/flag`, { method: 'POST', body: { reason: form.reason || null } });
+      onClose();
+      toast.show('Thanks for telling us', 'success', res.message);
+      onDone();
+    } catch (e) {
+      toast.show(e.message, 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet open onClose={onClose} title="Report as fake?"
+      foot={(
+        <>
+          <Button variant="line" type="submit" form="fake-form" busy={busy}>Report</Button>
+          <Button block onClick={onClose}>Cancel</Button>
+        </>
+      )}>
+      <form id="fake-form" onSubmit={handleSubmit(save)} noValidate>
+        <p className="sheet-text">Use this if the photo or place looks fake, or it is a copy of another SOS. The admin will check it.</p>
+        <Field label="Why? (optional)" error={errors.reason?.message}>
+          <input className="input" maxLength={200} placeholder="e.g. Same photo as another SOS" {...register('reason', FLAG_REASON)} />
+        </Field>
+      </form>
+    </Sheet>
+  );
+}
+
+/* ---------- Admin: remove (soft hide) with a reason. "Keep it" is the main button ---------- */
+function RemoveSheet({ c, busy, act, onClose }) {
+  const { register, handleSubmit, formState: { errors } } = useForm();
+  const save = (form) => act(`/admin/cases/${c.id}/remove`, { method: 'PUT', body: { reason: form.reason } }, 'SOS removed', 'It is hidden from everyone. You can restore it.');
+  return (
+    <Sheet open onClose={onClose} title="Remove this SOS?"
+      foot={(
+        <>
+          <Button variant="danger" type="submit" form="remove-form" busy={busy}>Remove</Button>
+          <Button block onClick={onClose}>Keep it</Button>
+        </>
+      )}>
+      <form id="remove-form" onSubmit={handleSubmit(save)} noValidate>
+        <p className="sheet-text">It will be hidden from everyone, and the reporter gets a notice. Nothing is deleted.</p>
+        <Field label="Reason" error={errors.reason?.message}>
+          <input className="input" maxLength={200} placeholder="e.g. Fake report, same SOS posted twice" {...register('reason', REMOVE_REASON)} />
+        </Field>
+      </form>
+      <Tag tone="grey">{c.code}</Tag>
+    </Sheet>
+  );
+}

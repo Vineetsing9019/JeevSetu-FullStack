@@ -1,0 +1,80 @@
+// Log in: POST /api/auth/login, then the token is saved and the person goes to Home.
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { api } from '../api';
+import { useAuth } from '../auth';
+import { useToast } from '../toast';
+import { EMAIL, LOGIN_PASSWORD } from '../rules';
+import { AppBar, Body, Button, Field, Screen, useTitle } from '../ui';
+
+// The two demo accounts (outlined buttons, so "Log in" stays the one main button)
+const DEMO = [
+  { emoji: '🛡️', name: 'Vineet', role: 'admin', email: 'vineet@gmail.com', password: 'Vineet@123' },
+  { emoji: '🙋', name: 'Amit', role: 'user', email: 'amit@gmail.com', password: 'Amit@123' },
+];
+
+export default function Login() {
+  useTitle('Log in');
+  const { login } = useAuth();
+  const toast = useToast();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [params] = useSearchParams();
+  const [error, setError] = useState('');
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm();
+  // after login, go back to the page that asked for it
+  const to = loc.state?.from && loc.state.from !== '/login' ? loc.state.from : '/';
+
+  async function signIn(form) {
+    setError('');
+    try {
+      const data = await api('/auth/login', { method: 'POST', body: { email: form.email, password: form.password } });
+      login(data);
+      toast.show('Welcome, ' + data.user.name.split(' ')[0] + '!', 'success');
+      nav(to, { replace: true });
+    } catch (e) {
+      if (e.data?.code === 'NOT_VERIFIED') {
+        // the account is not verified yet: the server sent a new code, so go to the code screen
+        nav('/verify', { state: { email: e.data.email, devCode: e.data.devCode, notice: e.message } });
+        return;
+      }
+      setError(e.message);
+    }
+  }
+
+  return (
+    <Screen>
+      <AppBar title="" onBack={() => nav('/welcome')} />
+      <Body className="pad">
+        <h1 className="page-title">Welcome back</h1>
+        <p className="page-sub">Log in to help animals near you.</p>
+        {params.get('expired') && <p className="notice-line">Please log in again.</p>}
+        <form onSubmit={handleSubmit(signIn)} noValidate>
+          <Field label="Email" error={errors.email?.message}>
+            <input className="input" type="email" autoComplete="email" placeholder="you@gmail.com" {...register('email', EMAIL)} />
+          </Field>
+          <Field label="Password" error={errors.password?.message}>
+            <input className="input" type="password" autoComplete="current-password" placeholder="Your password" {...register('password', LOGIN_PASSWORD)} />
+          </Field>
+          <p className="right-link"><Link to="/forgot">Forgot password?</Link></p>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <Button type="submit" block busy={isSubmitting}>Log in</Button>
+        </form>
+        <p className="center-note">New here? <Link to="/register">Create an account</Link></p>
+
+        <div className="demo-box">
+          <p>Demo: tap to log in as</p>
+          <div className="demo-chips">
+            {DEMO.map((d) => (
+              <button key={d.email} type="button" className="chip" disabled={isSubmitting}
+                onClick={() => signIn({ email: d.email, password: d.password })}>
+                <span>{d.emoji}</span> {d.name} <small>({d.role})</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      </Body>
+    </Screen>
+  );
+}

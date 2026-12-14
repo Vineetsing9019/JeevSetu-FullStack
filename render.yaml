@@ -1,0 +1,15 @@
+# Render blueprint for the online demo of the JeevSetu API (free plan).
+# Runs the "demo" profile: in-memory H2 database with sample data, no MySQL needed.
+services:
+  - type: web
+    name: jeevsetu-demo-api
+    runtime: docker
+    plan: free
+    rootDir: jeevsetu-backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/ping
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: demo
+      - key: JWT_SECRET
+        generateValue: true

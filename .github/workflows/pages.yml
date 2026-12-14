@@ -1,0 +1,46 @@
+# Builds the React front end and publishes it on GitHub Pages:
+# https://vineetsing9019.github.io/JeevSetu-FullStack/
+name: Deploy front end to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["jeevsetu-frontend/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: jeevsetu-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: jeevsetu-frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_BASE: /JeevSetu-FullStack/
+          VITE_API_URL: ${{ vars.API_URL || 'https://jeevsetu-demo-api.onrender.com' }}
+      - run: cp dist/index.html dist/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: jeevsetu-frontend/dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

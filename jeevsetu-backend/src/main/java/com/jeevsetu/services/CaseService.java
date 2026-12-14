@@ -1,0 +1,616 @@
+package com.jeevsetu.services;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.jeevsetu.dto.Dtos.CaseDto;
+import com.jeevsetu.dto.Dtos.ClinicDto;
+import com.jeevsetu.dto.Dtos.UpdateDto;
+import com.jeevsetu.dto.Forms;
+import com.jeevsetu.dto.Forms.AtVetForm;
+import com.jeevsetu.dto.Forms.CaseForm;
+import com.jeevsetu.dto.Forms.CloseForm;
+import com.jeevsetu.dto.Forms.FlagForm;
+import com.jeevsetu.dto.Forms.SafeForm;
+import com.jeevsetu.dto.Forms.UpdateForm;
+import com.jeevsetu.models.Animal;
+import com.jeevsetu.models.CaseFlag;
+import com.jeevsetu.models.CaseStatus;
+import com.jeevsetu.models.CaseUpdate;
+import com.jeevsetu.models.Clinic;
+import com.jeevsetu.models.CloseReason;
+import com.jeevsetu.models.Problem;
+import com.jeevsetu.models.RescueCase;
+import com.jeevsetu.models.Role;
+import com.jeevsetu.models.UpdateType;
+import com.jeevsetu.models.Urgency;
+import com.jeevsetu.models.User;
+import com.jeevsetu.repositories.CaseFlagRepository;
+import com.jeevsetu.repositories.CaseUpdateRepository;
+import com.jeevsetu.repositories.ClinicRepository;
+import com.jeevsetu.repositories.RescueCaseRepository;
+import com.jeevsetu.repositories.UserRepository;
+
+// Everything about an SOS: lists, the case page, sending an SOS and the help steps.
+// Order of checks in every action: removed? -> right state? -> right person?
+@Service
+public class CaseService {
+
+    private static final double ALERT_RADIUS_KM = 10;   // people this close get "New SOS near you"
+    private static final int MAX_OPEN_SOS = 5;
+    private static final double CLINIC_SEARCH_KM = 50;  // look for the nearest clinics inside this box first
+
+    @Autowired
+    private RescueCaseRepository caseRepository;
+
+    @Autowired
+    private CaseUpdateRepository updateRepository;
+
+    @Autowired
+    private CaseFlagRepository flagRepository;
+
+    @Autowired
+    private ClinicRepository clinicRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PhotoService photoService;
+
+    @Autowired
+    private NotificationService notificationService;
+
+    @Autowired
+    private CaseMapper mapper;
+
+    // =====================================================================
+    // Reading
+    // =====================================================================
+
+    // "ACTIVE" (default) = OPEN + GOING + AT_VET; "ALL" = every status; or one status
+    public static List<CaseStatus> statusesFor(String status) {
+        List<CaseStatus> list = new ArrayList<>();
+        if (status == null || status.isBlank() || status.equalsIgnoreCase("ACTIVE")) {
+            list.add(CaseStatus.OPEN);
+            list.add(CaseStatus.GOING);
+            list.add(CaseStatus.AT_VET);
+        } else if (status.equalsIgnoreCase("ALL")) {
+            for (CaseStatus s : CaseStatus.values()) {
+                list.add(s);
+            }
+        } else {
+            list.add(parse(CaseStatus.class, status));
+        }
+        return list;
+    }
+
+    // "DOG" -> Animal.DOG; a wrong word -> 400 "Choose a valid option."
+    public static <E extends Enum<E>> E parse(Class<E> type, String value) {
+        try {
+            return Enum.valueOf(type, value.trim().toUpperCase());
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, Forms.MSG_OPTION);
+        }
+    }
+
+    // lat and lng must come together; radius 1-500 km
+    public static void checkPlace(Double lat, Double lng, Double radiusKm) {
+        if ((lat == null) != (lng == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Send both lat and lng.");
+        }
+        if (lat != null && (lat < -90 || lat > 90 || lng < -180 || lng > 180)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, Forms.MSG_PLACE);
+        }
+        if (radiusKm != null && (radiusKm < 1 || radiusKm > 500)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Radius must be 1-500 km.");
+        }
+    }
+
+    // true if the SOS is inside the circle (no lat/lng or no radius = no limit)
+    private boolean insideRadius(RescueCase c, Double lat, Double lng, Double radiusKm) {
+        if (lat == null || radiusKm == null) {
+            return true;
+        }
+        return GeoUtil.distanceKm(lat, lng, c.getLatitude(), c.getLongitude()) <= radiusKm;
+    }
+
+    // With lat/lng: EMERGENCY first, then the nearest. Without: the newest first.
+    private void sortCases(List<RescueCase> list, Double lat, Double lng) {
+        if (lat == null) {
+            list.sort((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()));
+            return;
+        }
+        list.sort((a, b) -> {
+            int urgencyA = a.getUrgency() == Urgency.EMERGENCY ? 0 : 1;
+            int urgencyB = b.getUrgency() == Urgency.EMERGENCY ? 0 : 1;
+            if (urgencyA != urgencyB) {
+                return urgencyA - urgencyB;
+            }
+            double distA = GeoUtil.distanceKm(lat, lng, a.getLatitude(), a.getLongitude());
+            double distB = GeoUtil.distanceKm(lat, lng, b.getLatitude(), b.getLongitude());
+            return Double.compare(distA, distB);
+        });
+    }
+
+    // Step 1 of every "near me" list: ask MySQL only for SOS with these statuses,
+    // and when there is a place + radius, only the ones inside a box around the place (fast, uses the index).
+    private List<RescueCase> loadNear(List<CaseStatus> statuses, Double lat, Double lng, Double radiusKm) {
+        if (lat == null || radiusKm == null) {
+            return caseRepository.findByRemovedFalseAndStatusIn(statuses);
+        }
+        double[] b = GeoUtil.box(lat, lng, radiusKm);
+        return caseRepository.findByRemovedFalseAndStatusInAndLatitudeBetweenAndLongitudeBetween(statuses, b[0], b[1], b[2], b[3]);
+    }
+
+    // Nearby lists show other people's SOS. Your own SOS are on Home and in "My SOS".
+    // (The admin sees everything.) The same rule is used for the list and for the counts.
+    private boolean hideForViewer(RescueCase c, User viewer) {
+        return viewer != null && !viewer.isAdmin() && isReporter(c, viewer);
+    }
+
+    // GET /api/cases
+    @Transactional(readOnly = true)
+    public List<CaseDto> list(User viewer, Double lat, Double lng, String status, Double radiusKm, String animal) {
+        checkPlace(lat, lng, radiusKm);
+        List<CaseStatus> wanted = statusesFor(status);
+        Animal animalFilter = (animal == null || animal.isBlank()) ? null : parse(Animal.class, animal);
+
+        List<RescueCase> result = new ArrayList<>();
+        for (RescueCase c : loadNear(wanted, lat, lng, radiusKm)) {
+            if (animalFilter != null && c.getAnimal() != animalFilter) continue;
+            if (!insideRadius(c, lat, lng, radiusKm)) continue;     // the box is a square, the radius is a circle
+            if (hideForViewer(c, viewer)) continue;
+            result.add(c);
+        }
+        sortCases(result, lat, lng);
+        return mapper.cases(result, viewer, lat, lng);
+    }
+
+    // GET /api/cases/counts (numbers on the Nearby segments and the tab badge)
+    @Transactional(readOnly = true)
+    public Map<String, Long> counts(User viewer, Double lat, Double lng, Double radiusKm) {
+        checkPlace(lat, lng, radiusKm);
+        long open = 0, going = 0, atVet = 0, safe = 0, closed = 0;
+        for (RescueCase c : loadNear(statusesFor("ALL"), lat, lng, radiusKm)) {
+            if (!insideRadius(c, lat, lng, radiusKm)) continue;
+            if (hideForViewer(c, viewer)) continue;
+            switch (c.getStatus()) {
+                case OPEN -> open++;
+                case GOING -> going++;
+                case AT_VET -> atVet++;
+                case SAFE -> safe++;
+                case CLOSED -> closed++;
+            }
+        }
+        Map<String, Long> body = new LinkedHashMap<>();
+        body.put("open", open);
+        body.put("going", going);
+        body.put("atVet", atVet);
+        body.put("safe", safe);
+        body.put("closed", closed);
+        return body;
+    }
+
+    // GET /api/cases/my (removed ones too, so the reporter sees "Removed by admin")
+    @Transactional(readOnly = true)
+    public List<CaseDto> mine(User me) {
+        return mapper.cases(caseRepository.findByReporterIdOrderByUpdatedAtDesc(me.getId()), me, null, null);
+    }
+
+    // GET /api/cases/helping
+    @Transactional(readOnly = true)
+    public List<CaseDto> helping(User me) {
+        return mapper.cases(caseRepository.findByHelperIdAndRemovedFalseOrderByUpdatedAtDesc(me.getId()), me, null, null);
+    }
+
+    // GET /api/cases/{id}: the case, its timeline and the 3 nearest clinics
+    @Transactional(readOnly = true)
+    public Map<String, Object> details(Long id, User viewer, Double lat, Double lng) {
+        checkPlace(lat, lng, null);
+        RescueCase c = load(id);
+        if (c.isRemoved() && !(isReporter(c, viewer) || isAdmin(viewer))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "SOS not found.");
+        }
+
+        List<UpdateDto> updates = new ArrayList<>();
+        for (CaseUpdate u : updateRepository.findByRescueCaseIdOrderByCreatedAtAscIdAsc(c.getId())) {
+            updates.add(mapper.update(u));
+        }
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("case", mapper.caseDto(c, viewer, lat, lng));
+        body.put("updates", updates);
+        body.put("nearClinics", nearestClinics(c.getLatitude(), c.getLongitude(), 3));
+        return body;
+    }
+
+    // the nearest clinics to a place, with the distance from that place.
+    // First only the clinics inside a 50 km box; if that finds too few, all clinics.
+    public List<ClinicDto> nearestClinics(double lat, double lng, int howMany) {
+        double[] near = GeoUtil.box(lat, lng, CLINIC_SEARCH_KM);
+        List<Clinic> clinics = new ArrayList<>(clinicRepository.findByLatitudeBetweenAndLongitudeBetween(near[0], near[1], near[2], near[3]));
+        if (clinics.size() < howMany) {
+            clinics = new ArrayList<>(clinicRepository.findAll());
+        }
+        clinics.sort((a, b) -> Double.compare(
+                GeoUtil.distanceKm(lat, lng, a.getLatitude(), a.getLongitude()),
+                GeoUtil.distanceKm(lat, lng, b.getLatitude(), b.getLongitude())));
+        List<ClinicDto> result = new ArrayList<>();
+        for (int i = 0; i < clinics.size() && i < howMany; i++) {
+            result.add(mapper.clinic(clinics.get(i), lat, lng));
+        }
+        return result;
+    }
+
+    // GET /api/stats (public numbers, removed SOS not counted). Each number is one SQL COUNT.
+    public Map<String, Long> stats() {
+        Map<String, Long> body = new LinkedHashMap<>();
+        body.put("needHelp", caseRepository.countByRemovedFalseAndStatus(CaseStatus.OPEN));
+        body.put("beingHelped", caseRepository.countByRemovedFalseAndStatusIn(List.of(CaseStatus.GOING, CaseStatus.AT_VET)));
+        body.put("safe", caseRepository.countByRemovedFalseAndStatus(CaseStatus.SAFE));
+        body.put("closed", caseRepository.countByRemovedFalseAndStatus(CaseStatus.CLOSED));
+        body.put("total", caseRepository.countByRemovedFalse());
+        body.put("users", userRepository.count());
+        return body;
+    }
+
+    // =====================================================================
+    // Sending an SOS
+    // =====================================================================
+
+    // POST /api/cases
+    @Transactional
+    public Map<String, Object> create(User me, CaseForm form, MultipartFile photo) {
+        Animal animal = parse(Animal.class, form.animal());
+        String animalOther = null;
+        if (animal == Animal.OTHER) {
+            if (form.animalOther() == null || !form.animalOther().matches(Forms.ANIMAL_OTHER)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, Forms.MSG_ANIMAL_OTHER);
+            }
+            animalOther = form.animalOther();
+        }
+
+        long openNow = caseRepository.countByReporterIdAndStatusAndRemovedFalse(me.getId(), CaseStatus.OPEN);
+        if (openNow >= MAX_OPEN_SOS) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have 5 open SOS. Close one first.");
+        }
+
+        Long photoId = photoService.save(photo);       // null when there is no photo
+
+        RescueCase c = new RescueCase();
+        c.setAnimal(animal);
+        c.setAnimalOther(animalOther);
+        c.setProblem(parse(Problem.class, form.problem()));
+        c.setUrgency(parse(Urgency.class, form.urgency()));
+        c.setStatus(CaseStatus.OPEN);
+        c.setNote(form.note());
+        c.setAddress(form.address());
+        c.setLandmark(form.landmark());
+        c.setCity(form.city() != null ? form.city() : me.getCity());
+        c.setLatitude(form.latitude());
+        c.setLongitude(form.longitude());
+        c.setPhotoId(photoId);
+        c.setReporter(me);
+        caseRepository.save(c);
+
+        addStatusLine(c, me, "SOS sent");
+
+        // tell people near this place (their saved location is within 10 km).
+        // MySQL gives only the users inside a box around the SOS; the exact km is checked here.
+        int alerted = 0;
+        List<Long> told = new ArrayList<>();
+        double[] b = GeoUtil.box(c.getLatitude(), c.getLongitude(), ALERT_RADIUS_KM);
+        for (User u : userRepository.findByActiveTrueAndLatitudeBetweenAndLongitudeBetween(b[0], b[1], b[2], b[3])) {
+            if (u.getId().equals(me.getId())) {
+                continue;
+            }
+            double km = GeoUtil.distanceKm(u.getLatitude(), u.getLongitude(), c.getLatitude(), c.getLongitude());
+            if (km <= ALERT_RADIUS_KM) {
+                notificationService.notify(u, "New SOS near you: " + c.getTitle() + " (" + GeoUtil.round1(km) + " km)", link(c));
+                told.add(u.getId());
+                alerted++;
+            }
+        }
+        // the admin hears about every SOS, even far away ones
+        for (User admin : userRepository.findByRole(Role.ADMIN)) {
+            if (!told.contains(admin.getId()) && !admin.getId().equals(me.getId())) {
+                notificationService.notify(admin, "New SOS: " + c.getTitle() + " in " + c.getCity(), link(c));
+            }
+        }
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("case", mapper.caseDto(c, me, null, null));
+        body.put("alerted", alerted);
+        return body;
+    }
+
+    // =====================================================================
+    // Help steps
+    // =====================================================================
+
+    // PUT /api/cases/{id}/help: "I'm going to help"
+    @Transactional
+    public CaseDto help(Long id, User me) {
+        RescueCase c = loadActive(id);
+        if (c.getStatus() != CaseStatus.OPEN || c.getHelper() != null) {
+            throw conflict(stateMessage(c));
+        }
+        if (isReporter(c, me)) {
+            throw forbidden("You reported this SOS, so you can't be the helper.");
+        }
+        LocalDateTime now = now();
+        c.setHelper(me);
+        c.setStatus(CaseStatus.GOING);
+        c.setReached(false);
+        c.setGoingAt(now);
+        c.setUpdatedAt(now);
+        addStatusLine(c, me, me.getFirstName() + " is going to help");
+        notificationService.notify(c.getReporter(), me.getFirstName() + " is going to help your " + c.getTitle() + " SOS.", link(c));
+        return mapper.caseDto(c, me, null, null);
+    }
+
+    // PUT /api/cases/{id}/reached: "I've reached"
+    @Transactional
+    public CaseDto reached(Long id, User me) {
+        RescueCase c = loadActive(id);
+        if (c.getStatus() != CaseStatus.GOING) {
+            throw conflict(stateMessage(c));
+        }
+        if (!isHelper(c, me)) {
+            throw forbidden("Only the helper can do this.");
+        }
+        if (c.isReached()) {
+            throw conflict("You already marked that you reached.");
+        }
+        LocalDateTime now = now();
+        c.setReached(true);
+        c.setReachedAt(now);
+        c.setUpdatedAt(now);
+        addStatusLine(c, me, me.getFirstName() + " reached the spot");
+        notificationService.notify(c.getReporter(), me.getFirstName() + " reached your " + c.getTitle() + " SOS.", link(c));
+        return mapper.caseDto(c, me, null, null);
+    }
+
+    // PUT /api/cases/{id}/release: "I can't go anymore" (the SOS is open again)
+    @Transactional
+    public CaseDto release(Long id, User me) {
+        RescueCase c = loadActive(id);
+        if (c.getStatus() != CaseStatus.GOING) {
+            throw conflict(stateMessage(c));
+        }
+        if (!isHelper(c, me)) {
+            throw forbidden("Only the helper can do this.");
+        }
+        c.setHelper(null);
+        c.setReached(false);
+        c.setGoingAt(null);
+        c.setReachedAt(null);
+        c.setStatus(CaseStatus.OPEN);
+        c.setUpdatedAt(now());
+        addStatusLine(c, me, me.getFirstName() + " can't go anymore. The SOS is open again");
+        notificationService.notify(c.getReporter(),
+                me.getFirstName() + " can't go to your " + c.getTitle() + " SOS anymore. It is open again.", link(c));
+        return mapper.caseDto(c, me, null, null);
+    }
+
+    // PUT /api/cases/{id}/at-vet: "I took it to a vet"
+    @Transactional
+    public CaseDto atVet(Long id, User me, AtVetForm form) {
+        RescueCase c = loadActive(id);
+        if (c.getStatus() != CaseStatus.GOING) {
+            throw conflict(stateMessage(c));
+        }
+        if (!c.isReached()) {
+            throw conflict("Tap \"I've reached\" first.");
+        }
+        if (!isHelper(c, me)) {
+            throw forbidden("Only the helper can do this.");
+        }
+        // exactly one: a clinic from the list OR a typed name
+        boolean hasId = form.clinicId() != null;
+        boolean hasName = form.clinicOther() != null;
+        if (hasId == hasName) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Pick a clinic or type its name.");
+        }
+        String clinicName;
+        if (hasId) {
+            Clinic clinic = clinicRepository.findById(form.clinicId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Clinic not found."));
+            c.setClinic(clinic);
+            c.setClinicOther(null);
+            clinicName = clinic.getName();
+        } else {
+            c.setClinic(null);
+            c.setClinicOther(form.clinicOther());
+            clinicName = form.clinicOther();
+        }
+        LocalDateTime now = now();
+        c.setStatus(CaseStatus.AT_VET);
+        c.setAtVetAt(now);
+        c.setUpdatedAt(now);
+        addStatusLine(c, me, "Taken to " + clinicName);
+        notificationService.notify(c.getReporter(), me.getFirstName() + " took your " + c.getTitle() + " SOS to " + clinicName + ".", link(c));
+        return mapper.caseDto(c, me, null, null);
+    }
+
+    // PUT /api/cases/{id}/safe: "It's safe now" (reporter, helper or admin)
+    @Transactional
+    public CaseDto safe(Long id, User me, SafeForm form) {
+        RescueCase c = loadActive(id);
+        if (c.getStatus() != CaseStatus.GOING && c.getStatus() != CaseStatus.AT_VET) {
+            if (c.getStatus() == CaseStatus.OPEN) {
+                throw conflict("Nobody is helping yet. Close the SOS if it is not needed.");
+            }
+            throw conflict(stateMessage(c));
+        }
+        if (!isReporter(c, me) && !isHelper(c, me) && !me.isAdmin()) {
+            throw forbidden("Only the reporter or the helper can do this.");
+        }
+        LocalDateTime now = now();
+        c.setStatus(CaseStatus.SAFE);
+        c.setSafeAt(now);
+        c.setSafeNote(form == null ? null : form.note());
+        c.setUpdatedAt(now);
+        addStatusLine(c, me, "Marked safe by " + me.getFirstName());
+
+        // tell the other people on this SOS (not the person who pressed the button)
+        if (!isReporter(c, me)) {
+            notificationService.notify(c.getReporter(), me.getFirstName() + " marked your " + c.getTitle() + " SOS safe.", link(c));
+        }
+        if (c.getHelper() != null && !isHelper(c, me)) {
+            notificationService.notify(c.getHelper(), "The " + c.getTitle() + " SOS you helped is marked safe. Thank you!", link(c));
+        }
+        return mapper.caseDto(c, me, null, null);
+    }
+
+    // PUT /api/cases/{id}/close: the reporter (or admin) closes an OPEN SOS
+    @Transactional
+    public CaseDto close(Long id, User me, CloseForm form) {
+        RescueCase c = loadActive(id);
+        if (c.getStatus() != CaseStatus.OPEN) {
+            if (c.getStatus() == CaseStatus.GOING || c.getStatus() == CaseStatus.AT_VET) {
+                throw conflict("Someone is helping, so this SOS can't be closed. Mark it safe instead.");
+            }
+            throw conflict(stateMessage(c));
+        }
+        if (!isReporter(c, me) && !me.isAdmin()) {
+            throw forbidden("Only the reporter can do this.");
+        }
+        CloseReason reason = parse(CloseReason.class, form.reason());
+        LocalDateTime now = now();
+        c.setStatus(CaseStatus.CLOSED);
+        c.setCloseReason(reason);
+        c.setClosedAt(now);
+        c.setUpdatedAt(now);
+        addStatusLine(c, me, "SOS closed: " + reason.getLabel());
+        if (!isReporter(c, me)) {
+            notificationService.notify(c.getReporter(), "The admin closed your " + c.getTitle() + " SOS.", link(c));
+        }
+        return mapper.caseDto(c, me, null, null);
+    }
+
+    // POST /api/cases/{id}/updates: a text (and maybe a photo) in the timeline
+    @Transactional
+    public UpdateDto addUpdate(Long id, User me, UpdateForm form, MultipartFile photo) {
+        RescueCase c = loadActive(id);
+        if (c.getStatus() == CaseStatus.SAFE || c.getStatus() == CaseStatus.CLOSED) {
+            throw conflict(stateMessage(c));
+        }
+        CaseUpdate update = new CaseUpdate(c, me, form.text(), UpdateType.UPDATE);
+        update.setPhotoId(photoService.save(photo));
+        updateRepository.save(update);
+        c.setUpdatedAt(now());
+
+        String message = me.getFirstName() + " posted an update on the " + c.getTitle() + " SOS.";
+        if (!isReporter(c, me)) {
+            notificationService.notify(c.getReporter(), message, link(c));
+        }
+        if (c.getHelper() != null && !isHelper(c, me)) {
+            notificationService.notify(c.getHelper(), message, link(c));
+        }
+        return mapper.update(update);
+    }
+
+    // POST /api/cases/{id}/flag: "Report as fake" (one per person)
+    @Transactional
+    public Map<String, Object> flag(Long id, User me, FlagForm form) {
+        RescueCase c = loadActive(id);
+        if (isReporter(c, me)) {
+            throw forbidden("You reported this SOS, so you can't report it as fake.");
+        }
+        if (me.isAdmin()) {
+            throw forbidden("The admin checks reports and can't send one.");
+        }
+        if (c.isReviewed()) {
+            throw conflict("The admin already checked this SOS.");
+        }
+        if (flagRepository.existsByRescueCaseIdAndUserId(c.getId(), me.getId())) {
+            throw conflict("You already reported this SOS.");
+        }
+        flagRepository.save(new CaseFlag(c, me, form == null ? null : form.reason()));
+        c.setFlagCount(c.getFlagCount() + 1);
+        notificationService.notifyAdmins("An SOS was reported as fake: " + c.getTitle() + " (" + c.getCode() + ").", link(c));
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("message", "Thanks. The admin will check this SOS.");
+        body.put("flagCount", 0);        // the real count is only for the admin
+        return body;
+    }
+
+    // =====================================================================
+    // Small helpers
+    // =====================================================================
+
+    public RescueCase load(Long id) {
+        return caseRepository.findWithPeopleById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "SOS not found."));
+    }
+
+    // the SOS must not be hidden by the admin
+    private RescueCase loadActive(Long id) {
+        RescueCase c = load(id);
+        if (c.isRemoved()) {
+            throw conflict("This SOS was removed by the admin.");
+        }
+        return c;
+    }
+
+    private void addStatusLine(RescueCase c, User user, String text) {
+        updateRepository.save(new CaseUpdate(c, user, text, UpdateType.STATUS));
+    }
+
+    // a plain reason why an action is not allowed right now
+    private String stateMessage(RescueCase c) {
+        switch (c.getStatus()) {
+            case OPEN:
+                return "Nobody is going to help yet.";
+            case GOING:
+                return "Someone is already going to help.";
+            case AT_VET:
+                return "This SOS is already at the vet.";
+            case SAFE:
+                return "This SOS is already safe.";
+            default:
+                return "This SOS is closed.";
+        }
+    }
+
+    private boolean isReporter(RescueCase c, User user) {
+        return user != null && c.getReporter() != null && c.getReporter().getId().equals(user.getId());
+    }
+
+    private boolean isHelper(RescueCase c, User user) {
+        return user != null && c.getHelper() != null && c.getHelper().getId().equals(user.getId());
+    }
+
+    private boolean isAdmin(User user) {
+        return user != null && user.isAdmin();
+    }
+
+    private String link(RescueCase c) {
+        return "/case/" + c.getId();
+    }
+
+    private LocalDateTime now() {
+        return LocalDateTime.now().withNano(0);
+    }
+
+    private ResponseStatusException conflict(String message) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, message);
+    }
+
+    private ResponseStatusException forbidden(String message) {
+        return new ResponseStatusException(HttpStatus.FORBIDDEN, message);
+    }
+}

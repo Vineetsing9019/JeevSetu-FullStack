@@ -1,0 +1,7 @@
+target/
+uploads/
+secret.properties
+.settings/
+.classpath
+.project
+*.log

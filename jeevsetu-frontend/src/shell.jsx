@@ -1,0 +1,127 @@
+// App-wide pieces: "waking up" bar, location header, location and radius sheets, share link.
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { BASE } from './api';
+import { useAuth } from './auth';
+import { useViewer } from './location';
+import { usePulse } from './pulse';
+import { PLACES, mapLink } from './geo';
+import { URGENCY, animal, caseTitle, placeText } from './meta';
+import { Icon, Pick, Sheet } from './ui';
+
+// Yellow bar while the free online server wakes up (api.js sends the "js-waking" event).
+// A blue line while a saved copy is on screen and the real answer is still coming ("js-saved-copy" / "js-fresh").
+export function WakingBar() {
+  const [waking, setWaking] = useState(false);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    const onWake = (e) => setWaking(e.detail);
+    const onSaved = () => setSaved(true);
+    const onFresh = () => setSaved(false);
+    window.addEventListener('js-waking', onWake);
+    window.addEventListener('js-saved-copy', onSaved);
+    window.addEventListener('js-fresh', onFresh);
+    return () => {
+      window.removeEventListener('js-waking', onWake);
+      window.removeEventListener('js-saved-copy', onSaved);
+      window.removeEventListener('js-fresh', onFresh);
+    };
+  }, []);
+  if (!waking && saved) return <div className="saved-copy" role="status">Showing a saved copy, updating…</div>;
+  if (!waking) return null;
+  return (
+    <div className="waking" role="status">
+      ⏳ Waking up the free server… the first visit can take about a minute. The page fills in by itself.
+    </div>
+  );
+}
+
+// Home header: "📍 Thane station ▾" like food-delivery apps, and the bell on the right.
+export function LocationHeader() {
+  const { viewer } = useViewer();
+  const { user } = useAuth();
+  const { unseen } = usePulse();
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
+  return (
+    <header className="loc-head">
+      <button type="button" className="loc-btn" onClick={() => setOpen(true)}>
+        <span className="loc-pin"><Icon name="pin" size={22} /></span>
+        <span className="loc-text">
+          <small>{viewer.real ? 'Live location' : 'Your location'}</small>
+          <b><span className="loc-name">{viewer.name}</span><Icon name="down" size={16} stroke={2.6} /></b>
+        </span>
+      </button>
+      {user ? (
+        <button type="button" className="bell" aria-label={`Notifications${unseen ? `, ${unseen} new` : ''}`} onClick={() => nav('/notifications')}>
+          <Icon name="bell" size={22} />
+          {unseen > 0 && <i className="bell-badge">{unseen > 9 ? '9+' : unseen}</i>}
+        </button>
+      ) : <span className="brand-mark" title="JeevSetu">🐾</span>}
+      <LocationSheet open={open} onClose={() => setOpen(false)} />
+    </header>
+  );
+}
+
+// Choose where you are: live GPS, or one of the demo places
+export function LocationSheet({ open, onClose }) {
+  const { viewer, setViewer, goLive } = useViewer();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const pickLive = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      await goLive();
+      onClose();
+    } catch (e) {
+      setErr(e.message + ' Pick a place from the list instead.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="Choose your location">
+      <Pick on={viewer.real} icon={<Icon name="locate" />} title={busy ? 'Finding you…' : 'Use my live location'}
+        sub="Uses your phone's GPS" onClick={pickLive} />
+      {err && <p className="form-error">{err}</p>}
+      <p className="sheet-label">Or pick a place</p>
+      {PLACES.map((p) => (
+        <Pick key={p.id} on={!viewer.real && viewer.name === p.name} icon={<Icon name="pin" size={20} />} title={p.name}
+          onClick={() => { setViewer({ name: p.name, lat: p.lat, lng: p.lng, real: false }); onClose(); }} />
+      ))}
+    </Sheet>
+  );
+}
+
+export const RADII = [2, 5, 10, 25, 50, 0];
+export const radiusText = (r) => (r ? `${r} km` : 'Any distance');
+
+export function RadiusSheet({ open, onClose }) {
+  const { radiusKm, setRadius } = useViewer();
+  return (
+    <Sheet open={open} onClose={onClose} title="Show SOS within">
+      {RADII.map((r) => (
+        <Pick key={r} on={radiusKm === r} title={radiusText(r)}
+          sub={r === 10 ? 'Best for most people' : undefined}
+          onClick={() => { setRadius(r); onClose(); }} />
+      ))}
+    </Sheet>
+  );
+}
+
+// Link to this SOS inside the app (works for people without an account too)
+export const caseLink = (c) => window.location.origin + BASE + 'case/' + c.id;
+
+// WhatsApp share text: what, how urgent, where, and the link
+export function whatsappLink(c) {
+  const text = [
+    '🆘 Animal SOS on JeevSetu (' + c.code + ')',
+    `${animal(c.animal).emoji} ${caseTitle(c)} (${URGENCY[c.urgency]?.label})`,
+    `📍 ${placeText(c)}`,
+    `Map: ${mapLink(c.latitude, c.longitude)}`,
+    `Open the SOS: ${caseLink(c)}`,
+    'Can you or a friend nearby help?',
+  ].join('\n');
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}

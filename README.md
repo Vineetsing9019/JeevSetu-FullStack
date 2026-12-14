@@ -1,0 +1,448 @@
+# 🐾 JeevSetu: Animal Emergency SOS App (Full Stack)
+
+**JeevSetu** ("a bridge for life") helps hurt or sick animals on the road get help fast.
+A traveller who sees an injured dog, cow, goat, bird, cat, horse or any other animal, but cannot stay,
+takes a photo and sends an **SOS**. The live location is attached. People nearby see it in a list sorted by
+distance, tap **"I'm going to help"**, post updates, take it to a vet and mark it **Safe**.
+The app also shows the **nearest vet clinics** and helpline numbers.
+
+Built with **React** (front end), **Java Spring Boot** (REST API) and **MySQL** (database).
+Everything is free: maps are OpenStreetMap + Leaflet, the location comes from the browser, and the distance
+is worked out in Java (Haversine formula). No paid API and no payments.
+
+## 🌐 Live demo
+
+**Website:** LIVE_SITE_URL
+**API:** LIVE_API_URL/api/ping
+
+| Login | Email | Password |
+|---|---|---|
+| Admin | vineet@gmail.com | Vineet@123 |
+| User | amit@gmail.com | Amit@123 |
+
+Notes about the online demo:
+- It runs on free hosting. The first visit after a quiet time takes **about 1 minute** while the server wakes up
+  (a yellow bar says so, and the page fills in by itself).
+- The free host blocks email, so in the online demo the **6-digit code is shown on the screen** when you register.
+  On your own PC with a Gmail set up, the code goes to the real inbox.
+- On the online demo the password of the sample accounts cannot be reset or changed (everybody knows it),
+  so nobody can lock the admin out. Accounts you register there work normally.
+- The online demo uses an in-memory database with the same sample data. It resets whenever the server restarts.
+- How it is hosted: the React site is on **GitHub Pages** (built by `.github/workflows/pages.yml`), and the
+  Spring Boot API runs on **Render** (`render.yaml`, `jeevsetu-backend/Dockerfile`, profile `demo`).
+
+<img src="docs/screenshots/home.png" alt="Home" width="260"> <img src="docs/screenshots/sos-page.png" alt="SOS page" width="260"> <img src="docs/screenshots/nearby.png" alt="Nearby" width="260">
+
+---
+
+## Table of contents
+1. [Features](#features)
+2. [Tech stack](#tech-stack)
+3. [How it works](#how-it-works)
+4. [Screenshots](#screenshots)
+5. [Project structure](#project-structure)
+6. [How to run](#how-to-run)
+7. [Demo logins](#demo-logins)
+8. [Real email OTP (Gmail)](#real-email-otp-gmail)
+9. [Database tables](#database-tables)
+10. [Pages and routes (26)](#pages-and-routes-26)
+11. [REST API](#rest-api)
+12. [Validation](#validation)
+13. [Business rules](#business-rules)
+14. [Security](#security)
+15. [Tests](#tests)
+16. [What I learned](#what-i-learned)
+17. [Author](#author)
+
+---
+
+## Features
+
+### Send an SOS in 4 short steps
+1. **Photo**: take one with the camera, or pick one from the gallery (you can skip it).
+2. **Animal**: Dog, Cat, Cow, Goat, Bird, Monkey, Horse, or type any other animal.
+3. **Problem**: bleeding, hit by vehicle, can't walk, stuck ... The problem picks the **urgency**
+   (Emergency or Needs help), and you can change it.
+4. **Place**: the pin starts at your live location; drag it, tap the map, or type the address.
+
+Then **"SOS sent!"** shows the SOS number (like `JS-1031`) and how many people nearby were alerted.
+The step is kept in the address (`/report?step=2`), so the phone's back button goes back one step, and
+closing the form asks "Discard this SOS?" first.
+
+### Help an animal (like tracking an order)
+- **Emergency list** near you: emergencies first, then the nearest. Choose the distance (2 to 50 km, or any).
+- **Map view** of the same list with coloured pins.
+- Each SOS has an order-style **tracker**: SOS sent → Someone is going → At the vet → Safe.
+- One big button that changes with the step: **I'm going to help → I've reached → I took it to a vet → It's safe now**.
+- **General first aid** tips for the problem, always ending with "contact a vet" (no medicine doses anywhere).
+- **Timeline** of updates with photos, **WhatsApp share**, **Google Maps directions**.
+- The SOS page **refreshes by itself every 30 seconds**, so the reporter sees "Amit is going" appear.
+- **Notifications** (bell with a count): someone is going, reached, took it to a vet, marked it safe, a new SOS near you.
+
+### More
+- **Vet clinics** nearest first, with Govt / Private / NGO / Gaushala filters, a map and directions.
+- **Helplines** (112, 101 and demo animal helplines), **First aid & help** page and a 3-question
+  **"What should I do?"** check.
+- **Report as fake**: users can flag a fake or copied SOS; the admin checks it.
+- Works for guests too: a shared WhatsApp link opens the SOS without an account.
+
+### For the admin
+- Dashboard numbers (need help, being helped, safe, users) and the **"Reported as fake"** queue.
+- Keep (it's real) or **Remove** with a reason (soft hide, nothing is deleted), and **Restore**.
+- All SOS with Closed and Removed lists, block / unblock users, add / edit / delete clinics and helplines.
+
+### Phone-first design
+Simple phone-app look: one job and **one big main button per screen**, extra options behind the ⋯ button,
+a bottom tab bar, big tap targets (44 px for small links), no text under 12.5 px. Colour = meaning:
+red = emergency / needs help, amber = someone is going, blue = at the vet, green = safe.
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Front end | React 19, Vite, React Router 7, React Hook Form, Bootstrap 5, Leaflet + react-leaflet (OpenStreetMap) |
+| Back end | Java 17, Spring Boot 4, Spring Web MVC, Spring Data JPA (Hibernate) |
+| Security | Spring Security, JWT (jjwt), BCrypt password hashing |
+| Validation | Jakarta Bean Validation (`@NotBlank`, `@Pattern`, `@Size` ...) |
+| Email | Spring Mail with Gmail SMTP (6-digit codes) |
+| Database | MySQL 8 (photos are stored inside MySQL as LONGBLOB) |
+| Online demo | GitHub Pages (React) + Render (Spring Boot, H2 in-memory, MySQL mode) |
+| Build tools | Maven wrapper (back end), npm (front end) |
+| IDE | Spring Tool Suite (STS) and VS Code |
+
+---
+
+## How it works
+
+```
+ React app (port 5176)  ──HTTP + JSON──>  Spring Boot REST API (port 8086)  ──JPA──>  MySQL (jeevsetu_db)
+   pages, forms, map      JWT token in      Controller → Service → Repository           9 tables
+   browser GPS            "Authorization"                 │
+                          header                          └──> Gmail SMTP (codes and emails)
+```
+
+1. The user fills a form in React. React sends it to the API with `fetch` (the photo as `multipart/form-data`).
+2. The **Controller** receives the request and checks the form (`@Valid`); the **Service** applies the rules.
+3. The **Repository** (Spring Data JPA) reads or saves the rows in MySQL.
+4. On login the API returns a **JWT token**. React keeps it and sends it with every request; a filter checks it,
+   so the server keeps no session.
+5. **"Near me"**: MySQL first returns only the SOS inside a small box around you (fast, it uses an index),
+   then Java works out the exact km with the Haversine formula and sorts the list.
+
+---
+
+## Screenshots
+
+| Welcome | Home | 1. Photo | 2. Animal |
+|---|---|---|---|
+| ![Welcome](docs/screenshots/welcome.png) | ![Home](docs/screenshots/home.png) | ![Photo](docs/screenshots/report-1-photo.png) | ![Animal](docs/screenshots/report-2-animal.png) |
+
+| 3. Problem | 4. Place | SOS sent | SOS page |
+|---|---|---|---|
+| ![Problem](docs/screenshots/report-3-problem.png) | ![Place](docs/screenshots/report-4-place.png) | ![Sent](docs/screenshots/sos-sent.png) | ![SOS](docs/screenshots/sos-page.png) |
+
+| First aid | Safe | Nearby | Nearby map |
+|---|---|---|---|
+| ![First aid](docs/screenshots/first-aid.png) | ![Safe](docs/screenshots/safe.png) | ![Nearby](docs/screenshots/nearby.png) | ![Map](docs/screenshots/nearby-map.png) |
+
+| Vet clinics | Notifications | Admin home | Admin: reported as fake |
+|---|---|---|---|
+| ![Clinics](docs/screenshots/clinics.png) | ![Notifications](docs/screenshots/notifications.png) | ![Admin](docs/screenshots/admin-home.png) | ![Flagged](docs/screenshots/admin-flagged.png) |
+
+On a laptop the app shows inside a phone frame:
+
+![Desktop](docs/screenshots/desktop-sos-page.png)
+
+---
+
+## Project structure
+
+```
+JeevSetu-FullStack/
+├── jeevsetu-backend/            Spring Boot project (open this in STS)
+│   ├── pom.xml, mvnw            Maven wrapper (no Maven install needed)
+│   ├── secret.properties.example
+│   ├── Dockerfile               online demo image (Render)
+│   └── src/main/java/com/jeevsetu/
+│       ├── JeevSetuApplication.java   main class
+│       ├── DemoData.java              sample data on the first start
+│       ├── config/          security, JWT filter, CORS, one error handler
+│       ├── controllers/     REST endpoints
+│       ├── services/        business logic, OTP, email, GeoUtil (Haversine)
+│       ├── repositories/    Spring Data JPA interfaces
+│       ├── models/          JPA entities (tables) and enums
+│       └── dto/             Forms.java (forms + rules) and Dtos.java (JSON sent back)
+├── jeevsetu-frontend/           React project
+│   └── src/
+│       ├── App.jsx          all routes
+│       ├── api.js           fetch helper (adds the JWT token, waits for the free server)
+│       ├── rules.js         form rules (the same as Forms.java)
+│       ├── ui.jsx, shell.jsx   shared pieces: buttons, rows, sheets, tracker, tab bar
+│       ├── map.jsx, camera.jsx  Leaflet maps, the camera view
+│       └── pages/           user pages + pages/admin
+├── docs/                    API.md (the API contract), PLAN.md, screenshots/
+├── render.yaml              Render blueprint for the online API
+└── .github/workflows/pages.yml   builds the React site for GitHub Pages
+```
+
+More detail: [back end README](jeevsetu-backend/README.md) · [front end README](jeevsetu-frontend/README.md) · [API](docs/API.md)
+
+---
+
+## How to run
+
+### What you need
+- Java 17 or newer
+- MySQL 8 running on `localhost:3306`
+- Node.js 18 or newer
+- Spring Tool Suite (STS) or Eclipse (or just a terminal)
+
+### Step 1: Back end (STS)
+1. **File → Import → Maven → Existing Maven Projects**, choose the `jeevsetu-backend` folder → **Finish**.
+2. Copy `secret.properties.example` to `secret.properties` (same folder as `pom.xml`) and fill in:
+   - `spring.datasource.password`: your MySQL root password (or set the `DB_PASSWORD` environment variable),
+   - `app.jwt.secret`: a long random key (Git Bash: `openssl rand -base64 48`). **The app does not start without it**,
+     because a key written in the code would be public on GitHub,
+   - the Gmail address and App Password if you want real emails (see below).
+3. Right-click `JeevSetuApplication.java` → **Run As → Spring Boot App**.
+4. On the first start the app creates the `jeevsetu_db` database, the 9 tables and the sample data
+   (10 users, 28 SOS, 15 clinics, 8 helplines). The console shows `JeevSetu: sample data ready`.
+
+Without STS: `cd jeevsetu-backend` and then `./mvnw spring-boot:run` (Windows: `mvnw spring-boot:run`).
+The API runs on **http://localhost:8086** (check: http://localhost:8086/api/ping).
+
+### Step 2: Front end
+```bash
+cd jeevsetu-frontend
+npm install
+npm run dev
+```
+Open **http://localhost:5176** in the browser (on a phone in the same Wi-Fi: `http://<your PC's IP>:5176`).
+
+### Settings you may want to change
+| Setting | Where | Default |
+|---|---|---|
+| `app.seed-demo-data` | `application.properties` (env `SEED_DEMO_DATA`) | `true`. Set `false` for a real launch, so no sample accounts with known passwords are made |
+| `app.otp.print-code` | `application.properties` | `true` on your PC: without Gmail the code is printed in the console. Always `false` on the online demo |
+| `app.demo.show-code` | `application-demo.properties` | `true` only on the online demo (the code is shown on screen) |
+
+---
+
+## Demo logins
+
+Pattern: **Name → name@gmail.com → Name@123**
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | vineet@gmail.com | Vineet@123 |
+| User | amit@gmail.com | Amit@123 |
+| User | priya@gmail.com | Priya@123 |
+| User | rohit, sneha, karan, pooja, neha, suresh, anjali @gmail.com | Name@123 |
+
+The login screen also has **one-tap demo buttons**. The sample accounts are demo accounts, so the app never sends
+them real emails. A new account registered with your own email gets real emails.
+
+---
+
+## Real email OTP (Gmail)
+
+1. Use any Gmail account and turn on **2-Step Verification** (Google Account → Security).
+2. Security → **App passwords** → app name `JeevSetu` → **Create**. Google shows a 16-letter password.
+3. Put both in `secret.properties`:
+   ```properties
+   spring.mail.username=yourgmail@gmail.com
+   spring.mail.password=abcd efgh ijkl mnop
+   ```
+4. Restart the back end and register with a real email. The 6-digit code arrives in the inbox (check spam the first time).
+
+Without Gmail the app still works on your PC: the code is printed in the STS console.
+
+> `secret.properties` is listed in `.gitignore`, so passwords and the JWT key are never pushed to GitHub.
+
+---
+
+## Database tables
+
+Created automatically by JPA (`ddl-auto=update`):
+
+| Table | What it stores |
+|---|---|
+| `users` | name, email, BCrypt password, role (USER / ADMIN), phone, city, saved place, verified, active, wrong-password counter |
+| `rescue_cases` | one SOS: animal, problem, urgency, status, place (lat/lng), photo id, reporter, helper, clinic, flags, version |
+| `case_updates` | the timeline of an SOS (status lines and updates, with an optional photo) |
+| `case_flags` | "reported as fake" (one per person per SOS) |
+| `clinics` | vet clinics: type, area, address, phone, lat/lng, open 24x7 |
+| `helplines` | helpline numbers by city ("All India" for everyone) |
+| `photos` | the photo bytes (LONGBLOB, max 5 MB) |
+| `notifications` | messages shown under the bell |
+| `otp_codes` | email, 6-digit code, purpose, expiry time, wrong tries |
+
+Relations: a **User** reports many **SOS** and helps many **SOS**; an **SOS** has many **updates** and **flags** and
+may be taken to one **Clinic**. Indexes: `rescue_cases (removed, status)`, `(latitude, longitude)`,
+`users (latitude, longitude)`, `otp_codes (email, purpose)`.
+
+SOS status: `OPEN → GOING → AT_VET → SAFE`, or `OPEN → CLOSED`. `GOING → OPEN` again if the helper can't go.
+
+---
+
+## Pages and routes (26)
+
+| Who | Page | Route |
+|---|---|---|
+| Guest | Welcome (3 slides) | `/welcome` |
+| Guest | Log in (with demo buttons) | `/login` |
+| Guest | Create account | `/register` |
+| Guest | Verify email (6-digit code) | `/verify` |
+| Guest | Forgot password | `/forgot` |
+| Guest | Reset password | `/reset` |
+| Everyone | SOS page (tracker, map, first aid, timeline) | `/case/:id` |
+| Everyone | Vet clinics | `/clinics` |
+| Everyone | One clinic | `/clinics/:id` |
+| Everyone | First aid & help | `/help` |
+| Everyone | What should I do? (3 questions) | `/help/check` |
+| Everyone | Helplines | `/helplines` |
+| User | Home (report button, my SOS, need help near you) | `/` |
+| User | Report an animal (4 steps) | `/report?step=1..4` |
+| User | SOS sent! | `/sent/:id` |
+| User | My SOS (I reported / I'm helping) | `/mine` |
+| User | SOS near you (list or `?view=map`) | `/nearby` |
+| User | Notifications | `/notifications` |
+| User | Profile (location, radius, links) | `/profile` |
+| User | Edit profile | `/profile/edit` |
+| User | Change password | `/profile/password` |
+| Admin | Admin home (numbers + reported as fake) | `/` |
+| Admin | All SOS (with Closed and Removed) | `/nearby` |
+| Admin | Reported as fake | `/admin/flagged` |
+| Admin | Users (search, block) | `/admin/users` |
+| Admin | Clinics (add, edit, delete) | `/admin/clinics` |
+| Admin | Helplines (add, edit, delete) | `/admin/helplines` |
+| Everyone | Not found | any other address |
+
+---
+
+## REST API
+
+All endpoints start with `/api`. The full contract with every JSON shape is in [docs/API.md](docs/API.md).
+
+| Area | Endpoints |
+|---|---|
+| Health | `GET ping` |
+| Auth | `POST auth/register`, `auth/verify-email`, `auth/resend-code`, `auth/login`, `auth/forgot-password`, `auth/reset-password` |
+| Me | `GET/PUT me`, `PUT me/password`, `PUT me/location` |
+| SOS (read) | `GET cases?lat&lng&status&radiusKm&animal`, `cases/counts`, `cases/my`, `cases/helping`, `cases/{id}`, `stats` |
+| SOS (send) | `POST cases` (multipart: fields + `photo`) |
+| Help steps | `PUT cases/{id}/help`, `/reached`, `/release`, `/at-vet`, `/safe`, `/close`, `POST cases/{id}/updates`, `POST cases/{id}/flag` |
+| Photos | `GET photos/{id}` (the bytes from MySQL) |
+| Clinics, helplines | `GET clinics?lat&lng&type`, `clinics/{id}`, `helplines?city` |
+| Notifications | `GET notifications`, `notifications/count`, `PUT notifications/seen` |
+| Admin | `GET admin/stats`, `admin/cases`, `admin/cases/flagged`, `admin/cases/{id}/flags`, `PUT admin/cases/{id}/keep`, `/remove`, `/restore`, `GET admin/users`, `PUT admin/users/{id}/toggle-active`, `POST/PUT/DELETE admin/clinics`, `POST/PUT/DELETE admin/helplines` |
+
+Errors always come back as `{ "message": "..." }` with the right status: 400 (form), 401 (log in again),
+403 (not allowed), 404, 409 (wrong step, or two people changed the same SOS at once), 413 (photo too big),
+429 (wait a minute / too many tries).
+
+---
+
+## Validation
+
+Every form is checked **twice**: in the browser (React Hook Form, rules in `jeevsetu-frontend/src/rules.js`), so the
+error shows under the field at once, and again on the server (Jakarta Bean Validation with `@Valid`, rules in
+`jeevsetu-backend/src/main/java/com/jeevsetu/dto/Forms.java`), so wrong data is refused even from Postman.
+Both sides use the same patterns and the same words.
+
+| Field | Rule | Message |
+|---|---|---|
+| Name | letters, spaces and dots, 2 to 40 | Name must be 2-40 letters. |
+| Email | `name@domain.com`, max 60 | Enter a valid email. |
+| Mobile | 10 digits starting with 6, 7, 8 or 9 | Enter a 10-digit mobile number. |
+| City | letters, 2 to 40 | City must be 2-40 letters. |
+| Password | 8 to 20, with upper case, lower case, a number and a symbol | Password must be 8-20 characters with upper case, lower case, a number and a symbol. |
+| Confirm / new password | must match / must be different from the old one | Passwords do not match. |
+| Code | exactly 6 digits | Enter the 6-digit code. |
+| Animal, problem, urgency, close reason, clinic type | only the allowed values | Choose a valid option. |
+| Other animal name | letters, 2 to 40 | Animal name must be 2-40 letters. |
+| Place | latitude -90..90 and longitude -180..180 | Pick the place on the map. |
+| SOS note / safe note | up to 300 characters | Note can be up to 300 characters. |
+| Address / landmark | up to 200 / up to 80 characters | |
+| Update text | 2 to 500 characters | Write 2-500 characters. |
+| Clinic name (at the vet) | 2 to 100 characters | |
+| Fake-report reason | up to 200 characters (optional) | |
+| Remove reason (admin) | 3 to 200 characters | Write a reason (3-200 characters). |
+| Clinic form (admin) | name 3-80, area 2-40, address 5-200, city, phone | |
+| Photo | JPG, PNG or WEBP (checked by the first bytes of the file), max 5 MB | Photo must be a JPG, PNG or WEBP image. |
+
+Login always says **"Wrong email or password."**, for a wrong password and for an unknown email.
+
+---
+
+## Business rules
+
+- One user can have at most **5 open SOS**. The reporter can't be the helper or report their own SOS as fake.
+- Only **one helper** per SOS. If two people tap "I'm going" at the same moment, the first one wins and the second
+  gets "Someone else just changed this SOS. Please refresh." (a `@Version` number check, optimistic locking).
+- Order of every action check: removed? → right step? → right person? Wrong step = **409** with a plain reason.
+- "New SOS near you" goes to users whose saved place is within **10 km**; the admin hears about every SOS.
+- Nearby lists show **other people's** SOS; your own are on Home and in My SOS. So Home, the Nearby tab badge
+  and the Nearby "Need help" segment always show the same number.
+- Remove is a soft hide with a reason; the reporter is told. A removed or restored SOS counts as checked
+  and does not go back to the "Reported as fake" list.
+- OTP: 6 digits, valid for **10 minutes**, a new code only after **60 seconds**, at most **5 wrong tries**.
+
+---
+
+## Security
+
+- Passwords are stored as **BCrypt** hashes. Login returns a **JWT** (valid 7 days), checked on every request.
+- The JWT signing key is **never in the code**: it comes from `JWT_SECRET` (Render makes a random one) or from
+  the git-ignored `secret.properties`. Without a key the app refuses to start.
+- **After a password change or reset, every old login token stops working** (for example on a lost phone);
+  the phone that changed it gets a new token. Blocked users are logged out at once.
+- **5 wrong passwords in a row → wait 10 minutes** ("Too many tries. Try again in 10 minutes.").
+- Sign-up never overwrites an account that has a valid code waiting, so nobody can put their own password
+  on someone else's email before they enter the code.
+- Role-based access: `/api/admin/**` is for the admin only (403 for others, 401 without a token).
+- Photos of an SOS the admin removed are hidden from everyone except its reporter and the admin.
+  Photos are cached privately for 1 day only.
+- Phone numbers and addresses of users are never shown on public screens.
+- Codes and email addresses are never written to the online server's logs; no password is printed anywhere.
+- CORS allows only the React app's addresses. One `@RestControllerAdvice` returns clear messages, never a stack trace.
+- Trade-off I chose: registering an email that already has an account answers "An account with this email already
+  exists". That tells someone the email is used, but it is much clearer for real users. Forgot password and
+  "send a new code" give the same answer for every email.
+
+---
+
+## Tests
+
+A Playwright script clicks through the whole app like a real user, at **laptop 1280 px** and **phone 390 px with touch**:
+sign-up with the code, wrong logins, the 4-step report with a real photo, a second user helping the SOS to Safe,
+notifications, clinics, profile, change and reset password, a guest opening a shared link, and every admin screen.
+On every screen it also checks: no sideways scrolling, at most one main button, tap targets big enough,
+no text under 12.5 px, and no console or API errors.
+Last run (14 Dec 2026): **780 checks, 780 passed, 0 failed**.
+
+---
+
+## What I learned
+
+- A layered REST API: Controller → Service → Repository, with DTOs and one error handler
+- JPA entities, relations (`@ManyToOne`), indexes, `@Version` optimistic locking and Spring Data query methods
+- Spring Security with JWT, BCrypt and role-based access; email OTP with Gmail SMTP
+- Saving photos in MySQL (`@Lob` LONGBLOB) with `MultipartFile`, and checking the file type by its bytes
+- Distance on a map with the Haversine formula, and a "bounding box" query so only nearby rows are read
+- React Router, Context API, React Hook Form, Leaflet maps, browser geolocation and the camera
+- A phone-first UI: one main button per screen, bottom sheets, a tab bar, big tap targets
+
+---
+
+## Author
+
+**Vineetsing Girase**
+Java Full Stack Developer (fresher)
+
+- GitHub: [Vineetsing9019](https://github.com/Vineetsing9019)
+- Portfolio: [vineetsing9019.github.io](https://vineetsing9019.github.io)
+
+This project was made as the final full stack project for my Java Full Stack course.

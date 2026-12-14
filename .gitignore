@@ -1,0 +1,17 @@
+# never pushed to GitHub
+secret.properties
+.env.local
+.env.*.local
+
+# build output
+target/
+node_modules/
+dist/
+
+# editors and logs
+.settings/
+.classpath
+.project
+.idea/
+.vscode/
+*.log

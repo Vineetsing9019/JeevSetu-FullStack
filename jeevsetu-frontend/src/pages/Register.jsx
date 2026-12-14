@@ -1,0 +1,64 @@
+// Create an account: POST /api/auth/register sends a 6-digit code to the email, then the code screen opens.
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { Link, useNavigate } from 'react-router-dom';
+import { api } from '../api';
+import { CITY, EMAIL, NAME, PASSWORD, PHONE, confirmOf } from '../rules';
+import { AppBar, Body, Button, Field, Screen, useTitle } from '../ui';
+
+export default function Register() {
+  useTitle('Create account');
+  const nav = useNavigate();
+  const [error, setError] = useState('');
+  const { register, handleSubmit, getValues, formState: { errors, isSubmitting } } = useForm();
+
+  async function save(form) {
+    setError('');
+    try {
+      const body = { name: form.name, email: form.email, phone: form.phone, city: form.city, password: form.password };
+      const data = await api('/auth/register', { method: 'POST', body });
+      nav('/verify', { state: { email: data.email, devCode: data.devCode, notice: data.message } });
+    } catch (e) {
+      // a code was already sent to this email (less than 10 minutes ago): open the code screen for it
+      if (e.status === 409 && e.message.startsWith('A code was already sent')) {
+        nav('/verify', { state: { email: form.email, notice: e.message } });
+        return;
+      }
+      setError(e.message);
+    }
+  }
+
+  return (
+    <Screen>
+      <AppBar title="" />
+      <Body className="pad">
+        <h1 className="page-title">Create your account</h1>
+        <p className="page-sub">It's free. We send a code to your email to check it is yours.</p>
+        <form onSubmit={handleSubmit(save)} noValidate>
+          <Field label="Full name" error={errors.name?.message}>
+            <input className="input" autoComplete="name" placeholder="e.g. Amit Shah" maxLength={40} {...register('name', NAME)} />
+          </Field>
+          <Field label="Mobile number" error={errors.phone?.message} hint="Only the admin can see it.">
+            <input className="input" type="tel" inputMode="numeric" autoComplete="tel" placeholder="10-digit number" maxLength={10} {...register('phone', PHONE)} />
+          </Field>
+          <Field label="Email" error={errors.email?.message}>
+            <input className="input" type="email" autoComplete="email" placeholder="you@gmail.com" maxLength={60} {...register('email', EMAIL)} />
+          </Field>
+          <Field label="City" error={errors.city?.message}>
+            <input className="input" autoComplete="address-level2" placeholder="e.g. Thane" maxLength={40} {...register('city', CITY)} />
+          </Field>
+          <Field label="Password" error={errors.password?.message} hint="8-20 characters with upper case, lower case, a number and a symbol (like Amit@123).">
+            <input className="input" type="password" autoComplete="new-password" placeholder="Make a password" maxLength={20} {...register('password', PASSWORD)} />
+          </Field>
+          <Field label="Confirm password" error={errors.confirm?.message}>
+            <input className="input" type="password" autoComplete="new-password" placeholder="Type it again" maxLength={20}
+              {...register('confirm', confirmOf(() => getValues('password')))} />
+          </Field>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <Button type="submit" block busy={isSubmitting}>Create account</Button>
+        </form>
+        <p className="center-note">Already have an account? <Link to="/login">Log in</Link></p>
+      </Body>
+    </Screen>
+  );
+}

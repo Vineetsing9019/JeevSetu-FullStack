@@ -1,0 +1,71 @@
+package com.jeevsetu.dto;
+
+import java.time.LocalDateTime;
+
+// What the API sends back to React (the JSON shapes in docs/API.md section 2).
+// We never send the database objects themselves, so passwords and private details can't leak.
+public class Dtos {
+
+    // 2.1 Only sent to the user themself or to the admin
+    public record UserDto(
+            Long id, String name, String email, String phone, String city, String address,
+            String role, Double latitude, Double longitude, String locationName,
+            boolean active, LocalDateTime createdAt) {
+    }
+
+    // Admin's users list: UserDto + two counts
+    public record AdminUserDto(
+            Long id, String name, String email, String phone, String city, String address,
+            String role, Double latitude, Double longitude, String locationName,
+            boolean active, LocalDateTime createdAt, int reports, int helped) {
+    }
+
+    // 2.2 The only user data shown on public screens: id and name
+    public record PersonDto(Long id, String name) {
+    }
+
+    // small clinic object inside a CaseDto
+    public record ClinicRef(Long id, String name) {
+    }
+
+    // 2.3 One SOS
+    public record CaseDto(
+            Long id, String code,
+            String animal, String animalOther, String animalName,
+            String problem, String title, String urgency, String status, boolean wild,
+            String note, String address, String landmark, String city,
+            Double latitude, Double longitude, String photoUrl,
+            PersonDto reporter, PersonDto helper, boolean reached,
+            ClinicRef clinic, String clinicOther, String closeReason, String safeNote,
+            boolean removed, String removedReason, int flagCount, boolean flaggedByMe, boolean reviewed,
+            boolean demo, Double distanceKm,
+            LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime goingAt, LocalDateTime reachedAt,
+            LocalDateTime atVetAt, LocalDateTime safeAt, LocalDateTime closedAt) {
+    }
+
+    // 2.4 One line in the timeline
+    public record UpdateDto(Long id, PersonDto user, String text, String photoUrl, String type, LocalDateTime createdAt) {
+    }
+
+    // 2.5
+    public record ClinicDto(
+            Long id, String name, String type, String area, String address, String city, String phone,
+            Double latitude, Double longitude, boolean open24h, boolean demo, Double distanceKm) {
+    }
+
+    // 2.6
+    public record HelplineDto(Long id, String name, String kind, String city, String phone, boolean demo) {
+    }
+
+    // 2.7
+    public record NotificationDto(Long id, String message, String link, boolean seen, LocalDateTime createdAt) {
+    }
+
+    // 2.8 Sent after login / verify
+    public record AuthResponse(String token, UserDto user) {
+    }
+
+    // GET /api/admin/cases/{id}/flags
+    public record FlagDto(PersonDto user, String reason, LocalDateTime createdAt) {
+    }
+}

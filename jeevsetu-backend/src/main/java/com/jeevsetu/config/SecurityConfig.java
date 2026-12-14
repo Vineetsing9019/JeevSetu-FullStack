@@ -1,0 +1,88 @@
+package com.jeevsetu.config;
+
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import jakarta.servlet.http.HttpServletResponse;
+
+// Who can open which API
+@Configuration
+@EnableWebSecurity
+public class SecurityConfig {
+
+    @Autowired
+    private JwtTokenFilter jwtTokenFilter;
+
+    @Value("${app.cors.allowed-origins}")
+    private List<String> allowedOrigins;
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();      // passwords are saved as a BCrypt hash
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+            .csrf(csrf -> csrf.disable())
+            .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                // "my SOS" and "I'm helping" need a login (must come before the open /api/cases/{id} rule)
+                .requestMatchers(HttpMethod.GET, "/api/cases/my", "/api/cases/helping").authenticated()
+                // open to everyone: login, health check, photos
+                .requestMatchers("/api/auth/**", "/api/ping", "/api/photos/**", "/error").permitAll()
+                // reading SOS, clinics and helplines is open (a shared WhatsApp link opens without login)
+                .requestMatchers(HttpMethod.GET, "/api/cases", "/api/cases/counts", "/api/cases/{id}", "/api/stats",
+                        "/api/clinics", "/api/clinics/{id}", "/api/helplines").permitAll()
+                // admin only
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                // everything else: any logged-in user
+                .anyRequest().authenticated())
+            .exceptionHandling(e -> e
+                // not logged in (or blocked) -> 401
+                .authenticationEntryPoint((request, response, ex) ->
+                        writeJson(response, 401, "Please log in again."))
+                // logged in but not the admin -> 403
+                .accessDeniedHandler((request, response, ex) ->
+                        writeJson(response, 403, "Only the admin can do this.")))
+            .addFilterBefore(jwtTokenFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    // writes { "message": "..." } like every other error
+    private void writeJson(HttpServletResponse response, int status, String message) throws java.io.IOException {
+        response.setStatus(status);
+        response.setContentType("application/json");
+        response.getWriter().write("{\"message\":\"" + message + "\"}");
+    }
+
+    // CORS: allow the React app (another port / GitHub Pages) to call this API
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(allowedOrigins);
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("*"));
+        config.setMaxAge(3600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", config);
+        return source;
+    }
+}

@@ -1,0 +1,56 @@
+// "SOS sent!" screen, like "Order placed". Shows the case code (JS-1042) and how many people got an alert.
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { api } from '../api';
+import { caseTitle, placeText } from '../meta';
+import { whatsappLink } from '../shell';
+import { Body, Button, Foot, Icon, LinkButton, Loading, Screen, Thumb, Tracker, useTitle } from '../ui';
+
+export default function Sent() {
+  useTitle('SOS sent');
+  const { id } = useParams();
+  const { state } = useLocation();
+  const nav = useNavigate();
+  // right after sending, the case comes with the page; after a refresh it is loaded again
+  const [c, setC] = useState(state?.sent || null);
+  const alerted = state?.alerted;
+
+  useEffect(() => {
+    if (!c) {
+      api('/cases/' + id).then((d) => setC(d.case)).catch(() => nav('/mine', { replace: true }));
+    }
+  }, [c, id, nav]);
+
+  if (!c) return <Screen><Body><Loading /></Body></Screen>;
+
+  return (
+    <Screen className="sent">
+      <Body className="pad">
+        <div className="sent-check"><Icon name="check" size={46} stroke={3} /></div>
+        <h1 className="sent-title">SOS sent!</h1>
+        <p className="sent-code">SOS number <b>{c.code}</b></p>
+        <p className="sent-sub">
+          {alerted > 0
+            ? `We alerted ${alerted} ${alerted === 1 ? 'person' : 'people'} within 10 km. `
+            : 'Your SOS is live for everyone nearby. '}
+          We'll tell you when someone is going.
+        </p>
+        <div className="box">
+          <div className="summary flat">
+            <Thumb c={c} size={44} round={10} />
+            <span><b>{caseTitle(c)}</b><small>{placeText(c)}</small></span>
+          </div>
+          <Tracker status={c.status} />
+        </div>
+        <p className="sent-note">You can leave now. Follow it anytime from <b>My SOS</b>.</p>
+      </Body>
+      <Foot>
+        <div className="stack">
+          <Button block onClick={() => nav(`/case/${c.id}`, { replace: true })}>Track this SOS</Button>
+          <LinkButton block icon="chat" href={whatsappLink(c)}>Ask friends on WhatsApp</LinkButton>
+          <Button variant="text" block onClick={() => nav('/', { replace: true })}>Back to home</Button>
+        </div>
+      </Foot>
+    </Screen>
+  );
+}
