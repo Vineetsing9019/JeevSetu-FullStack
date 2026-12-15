@@ -12,8 +12,8 @@ is worked out in Java (Haversine formula). No paid API and no payments.
 
 ## 🌐 Live demo
 
-**Website:** LIVE_SITE_URL
-**API:** LIVE_API_URL/api/ping
+**Website:** https://vineetsing9019.github.io/JeevSetu-FullStack/
+**API:** https://jeevsetu-demo-api.onrender.com/api/ping
 
 | Login | Email | Password |
 |---|---|---|
