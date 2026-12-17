@@ -1,5 +1,12 @@
 # 🐾 JeevSetu: Animal Emergency SOS App (Full Stack)
 
+[![CI](https://github.com/Vineetsing9019/JeevSetu-FullStack/actions/workflows/ci.yml/badge.svg)](https://github.com/Vineetsing9019/JeevSetu-FullStack/actions/workflows/ci.yml)
+[![Pages](https://github.com/Vineetsing9019/JeevSetu-FullStack/actions/workflows/pages.yml/badge.svg)](https://vineetsing9019.github.io/JeevSetu-FullStack/)
+![Java 17](https://img.shields.io/badge/Java-17-orange)
+![Spring Boot 4](https://img.shields.io/badge/Spring%20Boot-4.0-brightgreen)
+![React 19](https://img.shields.io/badge/React-19-blue)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **JeevSetu** ("a bridge for life") helps hurt or sick animals on the road get help fast.
 A traveller who sees an injured dog, cow, goat, bird, cat, horse or any other animal, but cannot stay,
 takes a photo and sends an **SOS**. The live location is attached. People nearby see it in a list sorted by
@@ -109,6 +116,9 @@ red = emergency / needs help, amber = someone is going, blue = at the vet, green
 | Email | Spring Mail with Gmail SMTP (6-digit codes) |
 | Database | MySQL 8 (photos are stored inside MySQL as LONGBLOB) |
 | Online demo | GitHub Pages (React) + Render (Spring Boot, H2 in-memory, MySQL mode) |
+| API docs | springdoc-openapi: OpenAPI 3.1 + Swagger UI, JWT "Authorize" button |
+| Tests | JUnit 5, Mockito, AssertJ, Spring MockMvc (+ a Postman collection) |
+| CI and DevOps | GitHub Actions (build + tests + Docker), Docker Compose (MySQL + API + site) |
 | Build tools | Maven wrapper (back end), npm (front end) |
 | IDE | Spring Tool Suite (STS) and VS Code |
 
@@ -116,11 +126,25 @@ red = emergency / needs help, amber = someone is going, blue = at the vet, green
 
 ## How it works
 
-```
- React app (port 5176)  ──HTTP + JSON──>  Spring Boot REST API (port 8086)  ──JPA──>  MySQL (jeevsetu_db)
-   pages, forms, map      JWT token in      Controller → Service → Repository           9 tables
-   browser GPS            "Authorization"                 │
-                          header                          └──> Gmail SMTP (codes and emails)
+```mermaid
+flowchart LR
+    subgraph Browser["Browser (phone or laptop)"]
+        UI["React 19 + Vite<br/>React Router, React Hook Form"]
+        MAP["Leaflet + OpenStreetMap<br/>browser GPS"]
+    end
+    subgraph API["Spring Boot REST API"]
+        SEC["Spring Security<br/>JWT filter, roles"]
+        C["Controllers"]
+        S["Services<br/>rules, Haversine"]
+        R["Repositories<br/>Spring Data JPA"]
+        SEC --> C --> S --> R
+    end
+    DB[("MySQL 8<br/>jeevsetu_db")]
+    MAIL["Gmail SMTP<br/>OTP codes"]
+    UI -- "HTTP + JSON<br/>Authorization: Bearer JWT" --> SEC
+    MAP --- UI
+    R -- "JPA / Hibernate" --> DB
+    S --> MAIL
 ```
 
 1. The user fills a form in React. React sends it to the API with `fetch` (the photo as `multipart/form-data`).
@@ -174,6 +198,7 @@ JeevSetu-FullStack/
 │       ├── repositories/    Spring Data JPA interfaces
 │       ├── models/          JPA entities (tables) and enums
 │       └── dto/             Forms.java (forms + rules) and Dtos.java (JSON sent back)
+│   └── src/test/java/com/jeevsetu/   JUnit 5 + Mockito unit tests, MockMvc API tests
 ├── jeevsetu-frontend/           React project
 │   └── src/
 │       ├── App.jsx          all routes
@@ -182,9 +207,10 @@ JeevSetu-FullStack/
 │       ├── ui.jsx, shell.jsx   shared pieces: buttons, rows, sheets, tracker, tab bar
 │       ├── map.jsx, camera.jsx  Leaflet maps, the camera view
 │       └── pages/           user pages + pages/admin
-├── docs/                    API.md (the API contract), PLAN.md, screenshots/
+├── docs/                    API.md (the API contract), PLAN.md, postman/, screenshots/
+├── docker-compose.yml       MySQL + API + React site (settings in .env, see .env.example)
 ├── render.yaml              Render blueprint for the online API
-└── .github/workflows/pages.yml   builds the React site for GitHub Pages
+└── .github/workflows/       ci.yml (build, tests, Docker) and pages.yml (React site on GitHub Pages)
 ```
 
 More detail: [back end README](jeevsetu-backend/README.md) · [front end README](jeevsetu-frontend/README.md) · [API](docs/API.md)
@@ -193,7 +219,27 @@ More detail: [back end README](jeevsetu-backend/README.md) · [front end README]
 
 ## How to run
 
-### What you need
+### Quick start with Docker
+Needs only Docker. It starts MySQL, the API and the React site together.
+```bash
+cp .env.example .env      # then put your own passwords and a JWT key in .env
+docker compose up --build
+```
+- Site: **http://localhost:5176**
+- API: **http://localhost:8086/api/ping**
+- API docs (Swagger UI): **http://localhost:8086/swagger-ui.html**
+
+The sample data and the [demo logins](#demo-logins) are added on the first start. Without a Gmail in `.env`,
+the sign-up code is printed in `docker compose logs backend`.
+
+### Run the tests
+```bash
+cd jeevsetu-backend
+./mvnw test          # Windows: mvnw test
+```
+No MySQL needed: the API tests use the `demo` profile with an in-memory H2 database.
+
+### Without Docker: what you need
 - Java 17 or newer
 - MySQL 8 running on `localhost:3306`
 - Node.js 18 or newer
@@ -339,6 +385,13 @@ All endpoints start with `/api`. The full contract with every JSON shape is in [
 | Notifications | `GET notifications`, `notifications/count`, `PUT notifications/seen` |
 | Admin | `GET admin/stats`, `admin/cases`, `admin/cases/flagged`, `admin/cases/{id}/flags`, `PUT admin/cases/{id}/keep`, `/remove`, `/restore`, `GET admin/users`, `PUT admin/users/{id}/toggle-active`, `POST/PUT/DELETE admin/clinics`, `POST/PUT/DELETE admin/helplines` |
 
+**API docs:** run the back end and open **http://localhost:8086/swagger-ui.html** (OpenAPI JSON: `/v3/api-docs`).
+Log in with `POST /api/auth/login`, press **Authorize** and paste the token to try the endpoints that need a login.
+A [Postman collection](docs/postman/JeevSetu-API.postman_collection.json) with tests is in `docs/postman/`:
+`postman collection run docs/postman/JeevSetu-API.postman_collection.json --env-var baseUrl=http://localhost:8086`.
+
+<img src="docs/screenshots/swagger-ui.png" alt="Swagger UI of the JeevSetu API" width="800">
+
 Errors always come back as `{ "message": "..." }` with the right status: 400 (form), 401 (log in again),
 403 (not allowed), 404, 409 (wrong step, or two people changed the same SOS at once), 413 (photo too big),
 429 (wait a minute / too many tries).
@@ -416,7 +469,18 @@ Login always says **"Wrong email or password."**, for a wrong password and for a
 
 ## Tests
 
-A Playwright script clicks through the whole app like a real user, at **laptop 1280 px** and **phone 390 px with touch**:
+**Back end (runs on every push in [GitHub Actions](https://github.com/Vineetsing9019/JeevSetu-FullStack/actions/workflows/ci.yml)):**
+`cd jeevsetu-backend && ./mvnw test`
+
+| Test class | Kind | What it checks |
+|---|---|---|
+| `GeoUtilTest` | JUnit 5 unit test | Haversine distance (known values, both directions), the nearby search box, rounding, unknown places |
+| `CaseServiceTest` | Mockito unit test | SOS steps help, reached, release and close: the right status change, 403 for the wrong person, 409 for the wrong step or a removed SOS, 404 |
+| `ApiSecurityTest` | Spring Boot + MockMvc | Public reads, 401 without a token, 403 on admin pages for a user, login errors, the help flow over HTTP, 400 messages without stack traces |
+
+The CI workflow also builds the React site and runs `docker compose build` + `up` to check the whole stack starts.
+
+**Front end (end-to-end):** a Playwright script clicks through the whole app like a real user, at **laptop 1280 px** and **phone 390 px with touch**:
 sign-up with the code, wrong logins, the 4-step report with a real photo, a second user helping the SOS to Safe,
 notifications, clinics, profile, change and reset password, a guest opening a shared link, and every admin screen.
 On every screen it also checks: no sideways scrolling, at most one main button, tap targets big enough,
