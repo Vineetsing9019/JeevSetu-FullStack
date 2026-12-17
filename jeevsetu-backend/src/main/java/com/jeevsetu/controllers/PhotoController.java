@@ -1,5 +1,9 @@
 package com.jeevsetu.controllers;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import java.util.concurrent.TimeUnit;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +20,8 @@ import com.jeevsetu.services.PhotoService;
 
 // <img src="/api/photos/7">: sends the picture bytes from MySQL
 @RestController
+@Tag(name = "Photos", description = "SOS photos stored in the database (public)")
+@SecurityRequirements()   // public: no token needed
 public class PhotoController {
 
     @Autowired
@@ -24,6 +30,7 @@ public class PhotoController {
     @Autowired
     private CurrentUser currentUser;
 
+    @Operation(summary = "Photo bytes (JPEG/PNG)")
     @GetMapping("/api/photos/{id}")
     public ResponseEntity<byte[]> photo(@PathVariable Long id) {
         Photo photo = photoService.get(id, currentUser.getOrNull());

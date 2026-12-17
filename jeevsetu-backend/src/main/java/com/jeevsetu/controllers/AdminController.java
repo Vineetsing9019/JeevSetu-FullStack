@@ -1,5 +1,8 @@
 package com.jeevsetu.controllers;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import java.util.List;
 import java.util.Map;
 
@@ -34,6 +37,7 @@ import jakarta.validation.Valid;
 // /api/admin/** : only ROLE_ADMIN can open these (see SecurityConfig)
 @RestController
 @RequestMapping("/api/admin")
+@Tag(name = "Admin", description = "Admin only (ROLE_ADMIN): fake-SOS reports, users, clinics and helplines")
 public class AdminController {
 
     @Autowired
@@ -45,6 +49,7 @@ public class AdminController {
     @Autowired
     private CurrentUser currentUser;
 
+    @Operation(summary = "Numbers for the admin dashboard")
     @GetMapping("/stats")
     public Map<String, Long> stats() {
         return adminService.stats();
@@ -52,32 +57,38 @@ public class AdminController {
 
     // ---------- SOS ----------
 
+    @Operation(summary = "All SOS, filter by status or removed")
     @GetMapping("/cases")
     public List<CaseDto> cases(@RequestParam(required = false) String status,
                                @RequestParam(required = false) String removed) {
         return adminService.cases(currentUser.get(), status, removed);
     }
 
+    @Operation(summary = "SOS reported as fake")
     @GetMapping("/cases/flagged")
     public List<CaseDto> flagged() {
         return adminService.flagged(currentUser.get());
     }
 
+    @Operation(summary = "Fake reports on one SOS")
     @GetMapping("/cases/{id}/flags")
     public List<FlagDto> flags(@PathVariable Long id) {
         return adminService.flags(id);
     }
 
+    @Operation(summary = "Keep a reported SOS (reports checked)")
     @PutMapping("/cases/{id}/keep")
     public CaseDto keep(@PathVariable Long id) {
         return adminService.keep(id, currentUser.get());
     }
 
+    @Operation(summary = "Remove (hide) an SOS")
     @PutMapping("/cases/{id}/remove")
     public CaseDto remove(@PathVariable Long id, @Valid @RequestBody RemoveForm form) {
         return adminService.remove(id, currentUser.get(), form);
     }
 
+    @Operation(summary = "Restore a removed SOS")
     @PutMapping("/cases/{id}/restore")
     public CaseDto restore(@PathVariable Long id) {
         return adminService.restore(id, currentUser.get());
@@ -85,11 +96,13 @@ public class AdminController {
 
     // ---------- users ----------
 
+    @Operation(summary = "List users")
     @GetMapping("/users")
     public List<AdminUserDto> users(@RequestParam(required = false) String q) {
         return adminService.users(q);
     }
 
+    @Operation(summary = "Block or unblock a user")
     @PutMapping("/users/{id}/toggle-active")
     public UserDto toggleActive(@PathVariable Long id) {
         return adminService.toggleActive(id, currentUser.get());
@@ -97,17 +110,20 @@ public class AdminController {
 
     // ---------- clinics ----------
 
+    @Operation(summary = "Add a clinic")
     @PostMapping("/clinics")
     @ResponseStatus(HttpStatus.CREATED)
     public ClinicDto addClinic(@Valid @RequestBody ClinicForm form) {
         return clinicService.create(form);
     }
 
+    @Operation(summary = "Edit a clinic")
     @PutMapping("/clinics/{id}")
     public ClinicDto editClinic(@PathVariable Long id, @Valid @RequestBody ClinicForm form) {
         return clinicService.update(id, form);
     }
 
+    @Operation(summary = "Delete a clinic")
     @DeleteMapping("/clinics/{id}")
     public Map<String, String> deleteClinic(@PathVariable Long id) {
         return clinicService.delete(id);
@@ -115,17 +131,20 @@ public class AdminController {
 
     // ---------- helplines ----------
 
+    @Operation(summary = "Add a helpline")
     @PostMapping("/helplines")
     @ResponseStatus(HttpStatus.CREATED)
     public HelplineDto addHelpline(@Valid @RequestBody HelplineForm form) {
         return clinicService.createHelpline(form);
     }
 
+    @Operation(summary = "Edit a helpline")
     @PutMapping("/helplines/{id}")
     public HelplineDto editHelpline(@PathVariable Long id, @Valid @RequestBody HelplineForm form) {
         return clinicService.updateHelpline(id, form);
     }
 
+    @Operation(summary = "Delete a helpline")
     @DeleteMapping("/helplines/{id}")
     public Map<String, String> deleteHelpline(@PathVariable Long id) {
         return clinicService.deleteHelpline(id);

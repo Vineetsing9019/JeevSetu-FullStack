@@ -1,5 +1,8 @@
 package com.jeevsetu.controllers;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import java.util.List;
 import java.util.Map;
 
@@ -31,6 +34,7 @@ import jakarta.validation.Valid;
 
 // SOS lists, the case page, sending an SOS and the help steps
 @RestController
+@Tag(name = "SOS cases", description = "Read SOS (public), send an SOS and the help steps (login needed)")
 public class CaseController {
 
     @Autowired
@@ -41,6 +45,7 @@ public class CaseController {
 
     // ---------- reading (public) ----------
 
+    @Operation(summary = "List SOS, nearest first when lat/lng are given")
     @GetMapping("/api/cases")
     public List<CaseDto> list(@RequestParam(required = false) Double lat,
                               @RequestParam(required = false) Double lng,
@@ -50,6 +55,7 @@ public class CaseController {
         return caseService.list(currentUser.getOrNull(), lat, lng, status, radiusKm, animal);
     }
 
+    @Operation(summary = "SOS count per status")
     @GetMapping("/api/cases/counts")
     public Map<String, Long> counts(@RequestParam(required = false) Double lat,
                                     @RequestParam(required = false) Double lng,
@@ -57,16 +63,19 @@ public class CaseController {
         return caseService.counts(currentUser.getOrNull(), lat, lng, radiusKm);
     }
 
+    @Operation(summary = "SOS I reported")
     @GetMapping("/api/cases/my")
     public List<CaseDto> mine() {
         return caseService.mine(currentUser.get());
     }
 
+    @Operation(summary = "SOS I am helping with")
     @GetMapping("/api/cases/helping")
     public List<CaseDto> helping() {
         return caseService.helping(currentUser.get());
     }
 
+    @Operation(summary = "One SOS with its updates and nearest clinics")
     @GetMapping("/api/cases/{id}")
     public Map<String, Object> details(@PathVariable Long id,
                                        @RequestParam(required = false) Double lat,
@@ -74,6 +83,7 @@ public class CaseController {
         return caseService.details(id, currentUser.getOrNull(), lat, lng);
     }
 
+    @Operation(summary = "Public numbers: need help, being helped, safe, closed")
     @GetMapping("/api/stats")
     public Map<String, Long> stats() {
         return caseService.stats();
@@ -81,6 +91,7 @@ public class CaseController {
 
     // ---------- sending an SOS (multipart: form fields + optional photo) ----------
 
+    @Operation(summary = "Send an SOS (multipart form, optional photo)")
     @PostMapping("/api/cases")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> create(@Valid @ModelAttribute CaseForm form,
@@ -90,37 +101,44 @@ public class CaseController {
 
     // ---------- help steps ----------
 
+    @Operation(summary = "I'm going to help (OPEN -> GOING)")
     @PutMapping("/api/cases/{id}/help")
     public CaseDto help(@PathVariable Long id) {
         return caseService.help(id, currentUser.get());
     }
 
+    @Operation(summary = "Helper reached the spot")
     @PutMapping("/api/cases/{id}/reached")
     public CaseDto reached(@PathVariable Long id) {
         return caseService.reached(id, currentUser.get());
     }
 
+    @Operation(summary = "Helper can't go anymore (GOING -> OPEN)")
     @PutMapping("/api/cases/{id}/release")
     public CaseDto release(@PathVariable Long id) {
         return caseService.release(id, currentUser.get());
     }
 
+    @Operation(summary = "Animal taken to a vet (GOING -> AT_VET)")
     @PutMapping("/api/cases/{id}/at-vet")
     public CaseDto atVet(@PathVariable Long id, @Valid @RequestBody AtVetForm form) {
         return caseService.atVet(id, currentUser.get(), form);
     }
 
     // the body is optional: { "note": "..." }
+    @Operation(summary = "Mark the animal safe (-> SAFE)")
     @PutMapping("/api/cases/{id}/safe")
     public CaseDto safe(@PathVariable Long id, @Valid @RequestBody(required = false) SafeForm form) {
         return caseService.safe(id, currentUser.get(), form);
     }
 
+    @Operation(summary = "Reporter closes an open SOS (OPEN -> CLOSED)")
     @PutMapping("/api/cases/{id}/close")
     public CaseDto close(@PathVariable Long id, @Valid @RequestBody CloseForm form) {
         return caseService.close(id, currentUser.get(), form);
     }
 
+    @Operation(summary = "Add an update (text and optional photo)")
     @PostMapping("/api/cases/{id}/updates")
     @ResponseStatus(HttpStatus.CREATED)
     public UpdateDto addUpdate(@PathVariable Long id, @Valid @ModelAttribute UpdateForm form,
@@ -129,6 +147,7 @@ public class CaseController {
     }
 
     // the body is optional: { "reason": "..." }
+    @Operation(summary = "Report an SOS as fake")
     @PostMapping("/api/cases/{id}/flag")
     public Map<String, Object> flag(@PathVariable Long id, @Valid @RequestBody(required = false) FlagForm form) {
         return caseService.flag(id, currentUser.get(), form);

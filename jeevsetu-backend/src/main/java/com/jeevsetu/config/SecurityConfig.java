@@ -47,6 +47,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/cases/my", "/api/cases/helping").authenticated()
                 // open to everyone: login, health check, photos
                 .requestMatchers("/api/auth/**", "/api/ping", "/api/photos/**", "/error").permitAll()
+                // API docs (Swagger UI and the OpenAPI JSON)
+                .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 // reading SOS, clinics and helplines is open (a shared WhatsApp link opens without login)
                 .requestMatchers(HttpMethod.GET, "/api/cases", "/api/cases/counts", "/api/cases/{id}", "/api/stats",
                         "/api/clinics", "/api/clinics/{id}", "/api/helplines").permitAll()

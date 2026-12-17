@@ -1,5 +1,8 @@
 package com.jeevsetu.controllers;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +25,7 @@ import jakarta.validation.Valid;
 // My own profile (needs a login)
 @RestController
 @RequestMapping("/api/me")
+@Tag(name = "My profile", description = "The logged-in user's profile, password and saved place")
 public class MeController {
 
     @Autowired
@@ -33,21 +37,25 @@ public class MeController {
     @Autowired
     private CaseMapper mapper;
 
+    @Operation(summary = "My profile")
     @GetMapping
     public UserDto me() {
         return mapper.user(currentUser.get());
     }
 
+    @Operation(summary = "Update my profile")
     @PutMapping
     public UserDto update(@Valid @RequestBody ProfileForm form) {
         return authService.updateProfile(currentUser.get(), form);
     }
 
+    @Operation(summary = "Change my password")
     @PutMapping("/password")
     public Map<String, Object> changePassword(@Valid @RequestBody PasswordForm form) {
         return authService.changePassword(currentUser.get(), form);
     }
 
+    @Operation(summary = "Save my place (for SOS-near-me alerts)")
     @PutMapping("/location")
     public UserDto location(@Valid @RequestBody LocationForm form) {
         return authService.updateLocation(currentUser.get(), form);
