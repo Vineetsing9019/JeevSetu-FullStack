@@ -1,0 +1,53 @@
+# Runs the whole app on your PC: MySQL + Spring Boot API + React site.
+#   1. cp .env.example .env   and fill in your own passwords and JWT key
+#   2. docker compose up --build
+#   3. open http://localhost:5176  (API: http://localhost:8086, docs: http://localhost:8086/swagger-ui.html)
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: jeevsetu_db
+      MYSQL_USER: ${MYSQL_USER:-jeevsetu}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build: ./jeevsetu-backend
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      # the normal (MySQL) profile, not the in-memory demo
+      SPRING_PROFILES_ACTIVE: default
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/jeevsetu_db?allowPublicKeyRetrieval=true&useSSL=false
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-jeevsetu}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      # optional: a Gmail + App Password to send real OTP emails (otherwise the code is printed in the logs)
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+    ports:
+      - "8086:8080"
+
+  frontend:
+    build:
+      context: ./jeevsetu-frontend
+      args:
+        # the browser calls the API on your PC
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8086}
+    depends_on:
+      - backend
+    ports:
+      - "5176:80"
+
+volumes:
+  mysql-data:

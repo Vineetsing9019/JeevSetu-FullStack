@@ -54,3 +54,34 @@ jobs:
           cache-dependency-path: jeevsetu-frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  docker:
+    name: Docker Compose (MySQL + API + site)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make a .env with throwaway values for this run only
+        run: |
+          cp .env.example .env
+          sed -i "s|^MYSQL_PASSWORD=.*|MYSQL_PASSWORD=$(openssl rand -hex 16)|" .env
+          sed -i "s|^MYSQL_ROOT_PASSWORD=.*|MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)|" .env
+          sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')|" .env
+      - name: Build the images
+        run: docker compose build
+      - name: Start everything and check the API and the site answer
+        run: |
+          docker compose up -d
+          for i in $(seq 1 60); do
+            if curl -fs http://localhost:8086/api/ping | grep -q '"ready":true'; then break; fi
+            sleep 5
+          done
+          curl -fsS http://localhost:8086/api/ping
+          curl -fsS "http://localhost:8086/api/stats"
+          curl -fsS -o /dev/null http://localhost:8086/v3/api-docs
+          curl -fsS http://localhost:5176/ | grep -q '<div id="root">'
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color --tail=200
+      - name: Stop
+        if: always()
+        run: docker compose down -v

@@ -15,3 +15,6 @@ dist/
 .idea/
 .vscode/
 *.log
+
+# docker compose settings (copy from .env.example)
+/.env
