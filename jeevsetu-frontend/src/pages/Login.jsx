@@ -10,8 +10,8 @@ import { AppBar, Body, Button, Field, Screen, useTitle } from '../ui';
 
 // The two demo accounts (outlined buttons, so "Log in" stays the one main button)
 const DEMO = [
-  { emoji: '🛡️', name: 'Vineet', role: 'admin', email: 'vineet@gmail.com', password: 'Vineet@123' },
-  { emoji: '🙋', name: 'Amit', role: 'user', email: 'amit@gmail.com', password: 'Amit@123' },
+  { emoji: '🙋', label: 'Try as User', name: 'Amit', email: 'amit@gmail.com', password: 'Amit@123' },
+  { emoji: '🛡️', label: 'Try as Admin', name: 'Vineet', email: 'vineet@gmail.com', password: 'Vineet@123' },
 ];
 
 export default function Login() {
@@ -64,12 +64,12 @@ export default function Login() {
         <p className="center-note">New here? <Link to="/register">Create an account</Link></p>
 
         <div className="demo-box">
-          <p>Demo: tap to log in as</p>
+          <p>Try the demo in one tap</p>
           <div className="demo-chips">
             {DEMO.map((d) => (
               <button key={d.email} type="button" className="chip" disabled={isSubmitting}
                 onClick={() => signIn({ email: d.email, password: d.password })}>
-                <span>{d.emoji}</span> {d.name} <small>({d.role})</small>
+                <span>{d.emoji}</span> {d.label} <small>({d.name})</small>
               </button>
             ))}
           </div>
