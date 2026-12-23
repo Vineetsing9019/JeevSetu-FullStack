@@ -33,6 +33,8 @@ public class Helpline {
 
     private boolean demo;               // made-up number: the app shows no Call button
 
+    private boolean sample;             // made by DemoData (also the real 112 / 101): protected on the public demo
+
     public Helpline() {
     }
 
@@ -55,4 +57,7 @@ public class Helpline {
 
     public boolean isDemo() { return demo; }
     public void setDemo(boolean demo) { this.demo = demo; }
+
+    public boolean isSample() { return sample; }
+    public void setSample(boolean sample) { this.sample = sample; }
 }

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +39,18 @@ public class ClinicService {
 
     @Autowired
     private CaseMapper mapper;
+
+    // true only on the public online demo, where anybody can press "Try as Admin"
+    @Value("${app.demo.show-code:false}")
+    private boolean publicDemo;
+
+    // On the public demo the sample clinics and helplines can't be edited or deleted,
+    // so the next visitor sees the same data. Clinics and helplines the admin added there work normally.
+    private void stopIfSample(boolean sample) {
+        if (publicDemo && sample) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, AdminService.DEMO_PROTECTED);
+        }
+    }
 
     // ---------- clinics ----------
 
@@ -83,6 +96,7 @@ public class ClinicService {
     @Transactional
     public ClinicDto update(Long id, ClinicForm form) {
         Clinic c = find(id);
+        stopIfSample(c.isDemo());
         copy(form, c);
         return mapper.clinic(clinicRepository.save(c), null, null);
     }
@@ -91,6 +105,7 @@ public class ClinicService {
     @Transactional
     public Map<String, String> delete(Long id) {
         Clinic c = find(id);
+        stopIfSample(c.isDemo());
         for (RescueCase rc : caseRepository.findByClinicId(id)) {
             rc.setClinicOther(c.getName());
             rc.setClinic(null);
@@ -153,13 +168,16 @@ public class ClinicService {
     @Transactional
     public HelplineDto updateHelpline(Long id, HelplineForm form) {
         Helpline h = findHelpline(id);
+        stopIfSample(h.isSample());
         copy(form, h);
         return mapper.helpline(helplineRepository.save(h));
     }
 
     @Transactional
     public Map<String, String> deleteHelpline(Long id) {
-        helplineRepository.delete(findHelpline(id));
+        Helpline h = findHelpline(id);
+        stopIfSample(h.isSample());
+        helplineRepository.delete(h);
         return Map.of("message", "Helpline deleted.");
     }
 

@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -35,6 +36,8 @@ import com.jeevsetu.repositories.CaseUpdateRepository;
 import com.jeevsetu.repositories.ClinicRepository;
 import com.jeevsetu.repositories.HelplineRepository;
 import com.jeevsetu.repositories.NotificationRepository;
+import com.jeevsetu.repositories.OtpCodeRepository;
+import com.jeevsetu.repositories.PhotoRepository;
 import com.jeevsetu.repositories.RescueCaseRepository;
 import com.jeevsetu.repositories.UserRepository;
 import com.jeevsetu.services.GeoUtil;
@@ -67,7 +70,14 @@ public class DemoData implements CommandLineRunner {
     // runs code inside one transaction: all the sample data is saved, or none of it
     @Autowired private TransactionTemplate transactionTemplate;
 
-    private final LocalDateTime now = LocalDateTime.now().withNano(0);
+    // true only on the public online demo: every night the sample data is put back (see nightlyReset)
+    @Value("${app.demo.nightly-reset:false}")
+    private boolean nightlyResetOn;
+
+    @Autowired private OtpCodeRepository otpCodeRepository;
+    @Autowired private PhotoRepository photoRepository;
+
+    private LocalDateTime now = LocalDateTime.now().withNano(0);
     private final Map<String, Long> photos = new HashMap<>();
     private final Clinic[] clinics = new Clinic[16];        // clinics[1] .. clinics[15]
 
@@ -80,18 +90,54 @@ public class DemoData implements CommandLineRunner {
         try {
             // One transaction, so each SOS stays "managed" while we change it several times
             // (needed because of the @Version number check in RescueCase)
-            transactionTemplate.executeWithoutResult(status -> {
-                addClinics();
-                addHelplines();
-                addPhotos();
-                addUsersAndCases();
-            });
+            transactionTemplate.executeWithoutResult(status -> addEverything());
             System.out.println("JeevSetu: sample data ready (see README.md for the demo logins).");   // never print a password
         } catch (Exception e) {
             System.out.println("JeevSetu: could not add the sample data: " + e);
             e.printStackTrace();
         }
         ready = true;
+    }
+
+    private void addEverything() {
+        now = LocalDateTime.now().withNano(0);      // "N hours ago" counts from this moment
+        photos.clear();
+        addClinics();
+        addHelplines();
+        addPhotos();
+        addUsersAndCases();
+    }
+
+    // Public demo only: every night at 3:30 am (India time) everything visitors changed is thrown away
+    // and the fresh sample data is added again, so the next visitor sees the same clean app.
+    // (The free server also restarts with fresh data whenever it wakes up after sleeping.)
+    // While this runs (a second or two) the API answers 503 "starting up" (WebConfig).
+    @Scheduled(cron = "0 30 3 * * *", zone = "Asia/Kolkata")
+    public void nightlyReset() {
+        if (!nightlyResetOn || !seedDemoData) {
+            return;
+        }
+        ready = false;
+        try {
+            transactionTemplate.executeWithoutResult(status -> {
+                // children first, so no foreign key points to a deleted row
+                notificationRepository.deleteAllInBatch();
+                flagRepository.deleteAllInBatch();
+                updateRepository.deleteAllInBatch();
+                caseRepository.deleteAllInBatch();
+                otpCodeRepository.deleteAllInBatch();
+                userRepository.deleteAllInBatch();
+                clinicRepository.deleteAllInBatch();
+                helplineRepository.deleteAllInBatch();
+                photoRepository.deleteAllInBatch();
+                addEverything();
+            });
+            System.out.println("JeevSetu: nightly demo reset done.");
+        } catch (Exception e) {
+            System.out.println("JeevSetu: nightly demo reset failed: " + e);
+        } finally {
+            ready = true;
+        }
     }
 
     // "N hours ago"
@@ -157,6 +203,7 @@ public class DemoData implements CommandLineRunner {
         h.setCity(city);
         h.setPhone(phone);
         h.setDemo(demo);
+        h.setSample(true);
         helplineRepository.save(h);
     }
 

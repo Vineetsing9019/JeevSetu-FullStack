@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,18 @@ public class AdminService {
 
     @Autowired
     private CaseMapper mapper;
+
+    // true only on the public online demo, where anybody can press "Try as Admin"
+    @Value("${app.demo.show-code:false}")
+    private boolean publicDemo;
+
+    public static final String DEMO_PROTECTED =
+            "Not allowed on the public demo, so the next visitor sees the same data.";
+
+    // on the public demo a real person's phone, email and address are partly hidden (sample accounts are not)
+    private boolean hideDetails(User u) {
+        return publicDemo && !u.isDemoAccount();
+    }
 
     // flagged = not removed, at least one flag, and the admin has not checked it yet
     private boolean isFlagged(RescueCase c) {
@@ -162,6 +175,7 @@ public class AdminService {
 
     // users list with search (name or email contains q).
     // The "reported" and "helped" numbers come from 2 GROUP BY queries for everyone (not 2 queries per user).
+    // On the public demo, real people's details are partly hidden (DemoPrivacy) and found by name only.
     @Transactional(readOnly = true)
     public List<AdminUserDto> users(String q) {
         String search = q == null ? "" : q.trim().toLowerCase();
@@ -169,15 +183,17 @@ public class AdminService {
         Map<Long, Long> helpsByUser = toMap(caseRepository.countHelpsPerUser());
         List<AdminUserDto> result = new ArrayList<>();
         for (User u : userRepository.findAllByOrderByIdAsc()) {
+            boolean hide = hideDetails(u);
             boolean match = search.isEmpty()
                     || u.getName().toLowerCase().contains(search)
-                    || u.getEmail().toLowerCase().contains(search);
+                    || (!hide && u.getEmail().toLowerCase().contains(search));
             if (!match) continue;
             int reports = reportsByUser.getOrDefault(u.getId(), 0L).intValue();
             int helped = helpsByUser.getOrDefault(u.getId(), 0L).intValue();
-            result.add(new AdminUserDto(u.getId(), u.getName(), u.getEmail(), u.getPhone(), u.getCity(), u.getAddress(),
+            AdminUserDto dto = new AdminUserDto(u.getId(), u.getName(), u.getEmail(), u.getPhone(), u.getCity(), u.getAddress(),
                     u.getRole().name(), u.getLatitude(), u.getLongitude(), u.getLocationName(),
-                    u.isActive(), u.getCreatedAt(), reports, helped));
+                    u.isActive(), u.getCreatedAt(), reports, helped);
+            result.add(hide ? DemoPrivacy.mask(dto) : dto);
         }
         return result;
     }
@@ -190,7 +206,12 @@ public class AdminService {
         if (u.getId().equals(admin.getId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You can't block yourself.");
         }
+        // on the public demo the sample accounts (Try as User ...) can't be blocked
+        if (publicDemo && u.isDemoAccount()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, DEMO_PROTECTED);
+        }
         u.setActive(!u.isActive());
-        return mapper.user(userRepository.save(u));
+        UserDto dto = mapper.user(userRepository.save(u));
+        return hideDetails(u) ? DemoPrivacy.mask(dto) : dto;
     }
 }
