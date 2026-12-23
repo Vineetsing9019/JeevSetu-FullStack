@@ -387,8 +387,11 @@ All endpoints start with `/api`. The full contract with every JSON shape is in [
 
 **API docs:** run the back end and open **http://localhost:8086/swagger-ui.html** (OpenAPI JSON: `/v3/api-docs`).
 Log in with `POST /api/auth/login`, press **Authorize** and paste the token to try the endpoints that need a login.
-A [Postman collection](docs/postman/JeevSetu-API.postman_collection.json) with tests is in `docs/postman/`:
-`postman collection run docs/postman/JeevSetu-API.postman_collection.json --env-var baseUrl=http://localhost:8086`.
+A [Postman collection](docs/postman/JeevSetu-API.postman_collection.json) with tests is in `docs/postman/`: **48 requests, 50 checks**
+(error format, who sees whose phone number, the full help flow, admin rules, the rate limit). It comes with two environments,
+`JeevSetu-local` (http://localhost:8086) and `JeevSetu-online-demo` (the Render API):
+`postman collection run docs/postman/JeevSetu-API.postman_collection.json -e docs/postman/JeevSetu-local.postman_environment.json`.
+The last folder uses up the login limit on purpose, so wait a minute before running it again.
 
 <img src="docs/screenshots/swagger-ui.png" alt="Swagger UI of the JeevSetu API" width="800">
 
