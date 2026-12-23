@@ -2,7 +2,7 @@
 // "Send SOS" calls POST /api/cases with FormData (the photo + the details).
 // The step is kept in the address (?step=2), so the phone's back button goes back one step
 // instead of leaving the form. X (or Back on step 1) asks "Discard this SOS?" once something is filled in.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
@@ -34,13 +34,16 @@ export default function Report() {
   const urgRef = useRef(null);
   const [photo, setPhoto] = useState(null); // { blob, url } of the small JPEG
   const [photoErr, setPhotoErr] = useState('');
+  // The pin starts at the saved place, and moves to the real GPS spot as soon as the phone finds it.
   const [pt, setPt] = useState(() => ({ lat: viewer.lat, lng: viewer.lng }));
-  const [locBusy, setLocBusy] = useState(false);
-  const [locMsg, setLocMsg] = useState('');
+  // gps.state: "finding" -> "live" (found, with accuracy in metres) or "failed"; "moved" = the person moved the pin
+  const [gps, setGps] = useState({ state: 'finding', accuracy: null });
+  const movedByHand = useRef(false);
   const [addrBusy, setAddrBusy] = useState(false);
   const [addrMsg, setAddrMsg] = useState('');
   const [sendErr, setSendErr] = useState('');
-  const fileRef = useRef(null);
+  const fileRef = useRef(null);   // gallery: no "capture", so the phone opens the gallery
+  const cameraRef = useRef(null); // camera: capture="environment" opens the back camera
   const [cam, setCam] = useState(false);
 
   const { register, handleSubmit, trigger, watch, setValue, getValues, formState: { errors, isSubmitting } } = useForm({
@@ -90,7 +93,7 @@ export default function Report() {
   };
 
   // Laptop / localhost: open our own camera view. Phone on plain http: the phone's camera app opens instead.
-  const takePhoto = () => (cameraWorks() ? setCam(true) : fileRef.current?.click());
+  const takePhoto = () => (cameraWorks() ? setCam(true) : cameraRef.current?.click());
   const fromGallery = () => {
     setCam(false);
     fileRef.current?.click();
@@ -115,19 +118,41 @@ export default function Report() {
     }
   };
 
-  const goLive = async () => {
-    setLocBusy(true);
-    setLocMsg('');
+  // Ask the phone for its GPS position (high accuracy, wait at most 10 s) and put the pin there.
+  // fromButton = the person tapped "Use my location", so the pin moves even if they dragged it before.
+  const findMe = useCallback(async (fromButton) => {
+    setGps({ state: 'finding', accuracy: null });
     try {
-      const p = await getBrowserLocation();
-      setPt({ lat: p.lat, lng: p.lng });
-      setLocMsg(`Pin moved to your live location (about ${p.accuracy} m accurate).`);
-    } catch (err) {
-      setLocMsg(`${err.message} Type the address below instead.`);
-    } finally {
-      setLocBusy(false);
+      const p = await getBrowserLocation(10000);
+      if (fromButton || !movedByHand.current) {
+        movedByHand.current = false;
+        setPt({ lat: p.lat, lng: p.lng });
+        setGps({ state: 'live', accuracy: p.accuracy });
+      } else {
+        setGps({ state: 'moved', accuracy: null });
+      }
+    } catch {
+      setGps({ state: movedByHand.current ? 'moved' : 'failed', accuracy: null });
     }
+  }, []);
+
+  // as soon as the page opens (step 1), so the GPS is ready by the "Where is it?" step
+  useEffect(() => { findMe(false); }, [findMe]);
+
+  // dragging the pin or tapping the map
+  const movePin = (p) => {
+    movedByHand.current = true;
+    setPt(p);
+    setGps({ state: 'moved', accuracy: null });
   };
+
+  // the line under the map: says honestly where the pin is
+  const savedName = viewer.real ? 'the last place your phone found' : viewer.name;
+  let gpsText = '';
+  if (gps.state === 'finding') gpsText = 'Finding your location…';
+  if (gps.state === 'live') gpsText = `Your location (±${gps.accuracy} m)`;
+  if (gps.state === 'moved') gpsText = 'Pin placed by you';
+  if (gps.state === 'failed') gpsText = `Couldn’t get GPS — drag the pin or tap Use my location. For now the pin is at your saved place: ${savedName}.`;
 
   // Find the typed address on the map and move the pin there.
   const findTyped = async () => {
@@ -138,7 +163,9 @@ export default function Report() {
     try {
       const hit = await findAddress(q);
       if (hit) {
+        movedByHand.current = true;
         setPt({ lat: hit.lat, lng: hit.lng });
+        setGps({ state: 'moved', accuracy: null });
         setAddrMsg('Pin moved to this address. Drag it if it is not exactly right.');
       } else {
         setAddrMsg('Could not find this on the map. Drag the pin to the right place. Your typed address will still be sent.');
@@ -184,7 +211,8 @@ export default function Report() {
       <AppBar title="Report an animal" sub={`Step ${step + 1} of ${TOTAL}`} onBack={back}
         right={<button type="button" className="icon-btn" aria-label="Cancel" onClick={cancel}><Icon name="close" /></button>} />
       <div className="wiz-progress" aria-hidden="true"><span style={{ width: `${((step + 1) / TOTAL) * 100}%` }} /></div>
-      <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+      <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
       <Camera open={cam} onClose={() => setCam(false)} onGallery={fromGallery}
         onShot={(url) => { keepPhoto(dataUrlToBlob(url)); setCam(false); }} />
 
@@ -202,9 +230,9 @@ export default function Report() {
               <button type="button" className="photo-drop" onClick={takePhoto}>
                 <span className="photo-drop-icon"><Icon name="camera" size={34} /></span>
                 <b>Tap to take a photo</b>
-                <small>or choose one from your gallery</small>
               </button>
             )}
+            <Button variant="text" size="sm" icon="plus" onClick={fromGallery}>Choose from gallery</Button>
             {photoErr && <p className="form-error">{photoErr}</p>}
           </>
         )}
@@ -278,12 +306,15 @@ export default function Report() {
         {step === 3 && (
           <>
             <h2 className="q">Where is it?</h2>
-            <p className="q-sub">The pin is at your location. Drag it or tap the map, or type the address.</p>
-            <PickMap value={pt} onChange={setPt} height={240} />
-            <Button variant="text" size="sm" icon="locate" onClick={goLive} disabled={locBusy}>
-              {locBusy ? 'Finding you…' : 'Use my live location'}
+            <p className="q-sub">Drag the pin or tap the map to the exact spot, or type the address.</p>
+            <PickMap value={pt} onChange={movePin} height={240} />
+            <p className={`gps-line gps-${gps.state}`} role="status">
+              {gps.state === 'finding' && <span className="spinner-border spinner-border-sm" aria-hidden="true" />}
+              {gpsText}
+            </p>
+            <Button variant="line" size="sm" icon="locate" onClick={() => findMe(true)} disabled={gps.state === 'finding'}>
+              {gps.state === 'finding' ? 'Finding you…' : 'Use my location'}
             </Button>
-            {locMsg && <p className="hint">{locMsg}</p>}
             <Field label="Address (optional)" error={errors.address?.message}>
               <textarea className="input" rows={2} maxLength={200} placeholder="e.g. Station Road, Badlapur East"
                 {...register('address', { ...CASE_ADDRESS, onChange: () => setAddrMsg('') })} />

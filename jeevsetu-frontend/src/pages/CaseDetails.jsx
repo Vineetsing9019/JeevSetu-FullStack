@@ -308,7 +308,8 @@ function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
   const { register, handleSubmit, formState: { errors } } = useForm();
   const [photo, setPhoto] = useState(null); // { blob, url }
   const [photoErr, setPhotoErr] = useState('');
-  const fileRef = useRef(null);
+  const fileRef = useRef(null);   // gallery (no "capture")
+  const cameraRef = useRef(null); // the phone's camera app (capture="environment")
   const [cam, setCam] = useState(false);
 
   // free the old preview from memory when the photo changes or the sheet closes
@@ -356,10 +357,11 @@ function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
           <textarea className="input" rows={3} maxLength={500} placeholder="e.g. Gave it water. Waiting for an auto." {...register('text', UPDATE_TEXT)} />
         </Field>
       </form>
-      <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
+      <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
       {photo && <img className="sheet-photo" src={photo.url} alt="" />}
       {photoErr && <p className="form-error">{photoErr}</p>}
-      <Button variant="text" size="sm" icon="camera" onClick={() => (cameraWorks() ? setCam(true) : fileRef.current?.click())}>
+      <Button variant="text" size="sm" icon="camera" onClick={() => (cameraWorks() ? setCam(true) : cameraRef.current?.click())}>
         {photo ? 'Change photo' : 'Add a photo (optional)'}
       </Button>
       <Camera open={cam} max={1000} onClose={() => setCam(false)}

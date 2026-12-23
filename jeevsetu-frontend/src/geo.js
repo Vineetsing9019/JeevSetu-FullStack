@@ -48,8 +48,8 @@ export const PLACES = [
 ];
 export const DEFAULT_PLACE = PLACES[4]; // Thane station
 
-// Browser location (works on localhost or https)
-export function getBrowserLocation() {
+// Browser location (works on localhost or https). timeout = how long to wait for the GPS, in ms.
+export function getBrowserLocation(timeout = 12000) {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) {
       reject(new Error('This browser cannot share location.'));
@@ -58,7 +58,7 @@ export function getBrowserLocation() {
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }),
       (e) => reject(new Error(e.code === 1 ? 'Location permission was blocked.' : 'Could not find your location.')),
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+      { enableHighAccuracy: true, timeout, maximumAge: 60000 },
     );
   });
 }
