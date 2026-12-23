@@ -4,7 +4,7 @@ JeevSetu ("life bridge"): a traveller sees a hurt or sick animal, cannot stay, t
 
 The API contract is in [API.md](API.md). Both builders follow it exactly.
 
-Stack: `jeevsetu-backend` Spring Boot 4.0.8, Java 17, MySQL `jeevsetu_db`, port 8086. `jeevsetu-frontend` React 19 + Vite + Bootstrap 5 + react-hook-form + react-router 7 + leaflet/react-leaflet, port 5176. Design = the approved preview `D:\jeevsetu-preview` (v0.2), with every vet/doctor piece dropped.
+Stack: `jeevsetu-backend` Spring Boot 4.0.8, Java 17, MySQL `jeevsetu_db`, port 8086. `jeevsetu-frontend` React 19 + Vite + plain CSS + react-hook-form + react-router 7 + leaflet/react-leaflet, port 5176. Design = the approved preview `D:\jeevsetu-preview` (v0.2), with every vet/doctor piece dropped.
 
 ## 1. Decisions (final)
 

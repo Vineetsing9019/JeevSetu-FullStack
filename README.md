@@ -109,7 +109,7 @@ red = emergency / needs help, amber = someone is going, blue = at the vet, green
 
 | Layer | Technology |
 |---|---|
-| Front end | React 19, Vite, React Router 7, React Hook Form, Bootstrap 5, Leaflet + react-leaflet (OpenStreetMap) |
+| Front end | React 19, Vite, React Router 7, React Hook Form, plain CSS (own design, no UI framework), Leaflet + react-leaflet (OpenStreetMap) |
 | Back end | Java 17, Spring Boot 4, Spring Web MVC, Spring Data JPA (Hibernate) |
 | Security | Spring Security, JWT (jjwt), BCrypt password hashing |
 | Validation | Jakarta Bean Validation (`@NotBlank`, `@Pattern`, `@Size` ...) |
