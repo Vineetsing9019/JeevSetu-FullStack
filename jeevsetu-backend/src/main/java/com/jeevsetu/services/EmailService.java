@@ -20,9 +20,13 @@ public class EmailService {
     @Value("${spring.mail.username:}")
     private String fromEmail;
 
+    // false = never send (the tests turn this off: their made-up addresses would only bounce back)
+    @Value("${app.mail.enabled:true}")
+    private boolean mailEnabled;
+
     // false = the Gmail account is not set up (then the code is printed in the console)
     public boolean isConfigured() {
-        return fromEmail != null && !fromEmail.isBlank();
+        return mailEnabled && fromEmail != null && !fromEmail.isBlank();
     }
 
     // Send now. If it fails, an error goes back (used for codes, the user must know).
