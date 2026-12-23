@@ -7,6 +7,7 @@ import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { EMAIL, LOGIN_PASSWORD } from '../rules';
 import { AppBar, Body, Button, Field, Screen, useTitle } from '../ui';
+import GuestLinks from '../components/GuestLinks';
 
 // The two demo accounts (outlined buttons, so "Log in" stays the one main button)
 const DEMO = [
@@ -82,6 +83,7 @@ export default function Login() {
             ))}
           </div>
         </div>
+        <GuestLinks />
       </Body>
     </Screen>
   );

@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Body, Button, Foot, Screen, useTitle } from '../ui';
+import GuestLinks from '../components/GuestLinks';
 
 const SLIDES = [
   { art: ['🐕', '🐄', '🐦', '🐈', '🐐'], title: 'Help a hurt animal in 1 minute', text: "Saw an animal in pain but you can't stay? Take a photo and send an SOS." },
@@ -49,6 +50,7 @@ export default function Welcome() {
             ? <Button block onClick={() => go('/register')}>Get started</Button>
             : <Button block onClick={() => setI(i + 1)}>Next</Button>}
           <Button variant="text" block onClick={() => go('/login')}>I already have an account</Button>
+          <GuestLinks />
         </div>
       </Foot>
     </Screen>
