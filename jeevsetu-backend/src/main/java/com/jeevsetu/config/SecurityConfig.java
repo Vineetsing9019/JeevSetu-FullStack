@@ -68,11 +68,11 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // writes { "message": "..." } like every other error
+    // writes the same problem detail JSON as every other error (GlobalExceptionHandler)
     private void writeJson(HttpServletResponse response, int status, String message) throws java.io.IOException {
         response.setStatus(status);
-        response.setContentType("application/json");
-        response.getWriter().write("{\"message\":\"" + message + "\"}");
+        response.setContentType("application/problem+json");
+        response.getWriter().write(GlobalExceptionHandler.problemJson(status, message));
     }
 
     // CORS: allow the React app (another port / GitHub Pages) to call this API
@@ -82,6 +82,8 @@ public class SecurityConfig {
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
+        // let React read "Retry-After" on a 429 (too many requests), to say how long to wait
+        config.setExposedHeaders(List.of("Retry-After"));
         config.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

@@ -1,11 +1,12 @@
 package com.jeevsetu.config;
 
 import java.lang.reflect.RecordComponent;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -24,29 +25,51 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-// Every error goes back to React as { "message": "..." }, so React can show it to the user.
+// Every error goes back as an RFC 9457 "problem detail" (content type application/problem+json):
+//   { "title": "Conflict", "status": 409, "detail": "...", "message": "..." }
+// ("type" is left out, which means "about:blank"). "message" is the same text as "detail":
+// React reads "message" and shows it to the user.
 // Never a stack trace.
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // small helper: { "message": text } with a status
-    private ResponseEntity<Map<String, Object>> error(HttpStatus status, String text) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("message", text);
-        return ResponseEntity.status(status).body(body);
+    // the problem detail for a status and a text (also used by RateLimitFilter)
+    public static ProblemDetail problem(HttpStatusCode status, String text) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, text);
+        HttpStatus known = HttpStatus.resolve(status.value());
+        problem.setTitle(known == null ? "Error" : known.getReasonPhrase());
+        problem.setProperty("message", text);
+        return problem;
+    }
+
+    // the same shape as plain JSON text, for places outside Spring MVC (security, filters).
+    // Our messages never contain a double quote or a backslash, so no escaping is needed.
+    public static String problemJson(int status, String text) {
+        HttpStatus known = HttpStatus.resolve(status);
+        String title = known == null ? "Error" : known.getReasonPhrase();
+        return "{\"title\":\"" + title + "\",\"status\":" + status
+                + ",\"detail\":\"" + text + "\",\"message\":\"" + text + "\"}";
+    }
+
+    private ResponseEntity<ProblemDetail> send(ProblemDetail problem) {
+        return ResponseEntity.status(problem.getStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
+
+    // small helper: a problem detail with a status and a text
+    private ResponseEntity<ProblemDetail> error(HttpStatus status, String text) {
+        return send(problem(status, text));
     }
 
     // errors we throw ourselves: new ResponseStatusException(HttpStatus.CONFLICT, "...")
     @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<Map<String, Object>> handleStatus(ResponseStatusException e) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("message", e.getReason() == null ? "Something went wrong. Please try again." : e.getReason());
-        return ResponseEntity.status(e.getStatusCode()).body(body);
+    public ResponseEntity<ProblemDetail> handleStatus(ResponseStatusException e) {
+        String text = e.getReason() == null ? "Something went wrong. Please try again." : e.getReason();
+        return send(problem(e.getStatusCode(), text));
     }
 
     // @Valid failed (JSON body or multipart fields): send the first field's message
     @ExceptionHandler(BindException.class)
-    public ResponseEntity<Map<String, Object>> handleValidation(BindException e) {
+    public ResponseEntity<ProblemDetail> handleValidation(BindException e) {
         FieldError first = firstInFormOrder(e);
         if (first == null) {
             return error(HttpStatus.BAD_REQUEST, "Please check the form.");
@@ -75,60 +98,59 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(HandlerMethodValidationException.class)
-    public ResponseEntity<Map<String, Object>> handleMethodValidation(HandlerMethodValidationException e) {
+    public ResponseEntity<ProblemDetail> handleMethodValidation(HandlerMethodValidationException e) {
         return error(HttpStatus.BAD_REQUEST, "Please check the form.");
     }
 
-    // login with an email that is not verified yet
+    // login with an email that is not verified yet (React opens the "enter the code" screen)
     @ExceptionHandler(NotVerifiedException.class)
-    public ResponseEntity<Map<String, Object>> handleNotVerified(NotVerifiedException e) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("message", e.getMessage());
-        body.put("code", "NOT_VERIFIED");
-        body.put("email", e.getEmail());
+    public ResponseEntity<ProblemDetail> handleNotVerified(NotVerifiedException e) {
+        ProblemDetail problem = problem(HttpStatus.FORBIDDEN, e.getMessage());
+        problem.setProperty("code", "NOT_VERIFIED");
+        problem.setProperty("email", e.getEmail());
         if (e.getDevCode() != null) {
-            body.put("devCode", e.getDevCode());
+            problem.setProperty("devCode", e.getDevCode());
         }
-        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+        return send(problem);
     }
 
     // /api/cases/abc, a missing ?param or a missing multipart part
     @ExceptionHandler({ MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class,
             MissingServletRequestPartException.class, HttpMediaTypeNotSupportedException.class })
-    public ResponseEntity<Map<String, Object>> handleBadRequest(Exception e) {
+    public ResponseEntity<ProblemDetail> handleBadRequest(Exception e) {
         return error(HttpStatus.BAD_REQUEST, "Please check the request.");
     }
 
     // the body is not valid JSON
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, Object>> handleBadJson(HttpMessageNotReadableException e) {
+    public ResponseEntity<ProblemDetail> handleBadJson(HttpMessageNotReadableException e) {
         return error(HttpStatus.BAD_REQUEST, "Please check the form.");
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<Map<String, Object>> handleNotFound(NoResourceFoundException e) {
+    public ResponseEntity<ProblemDetail> handleNotFound(NoResourceFoundException e) {
         return error(HttpStatus.NOT_FOUND, "Not found.");
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<Map<String, Object>> handleMethod(HttpRequestMethodNotSupportedException e) {
+    public ResponseEntity<ProblemDetail> handleMethod(HttpRequestMethodNotSupportedException e) {
         return error(HttpStatus.METHOD_NOT_ALLOWED, "This action is not allowed here.");
     }
 
     // photo bigger than spring.servlet.multipart.max-file-size (5 MB)
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<Map<String, Object>> handleBigFile(MaxUploadSizeExceededException e) {
+    public ResponseEntity<ProblemDetail> handleBigFile(MaxUploadSizeExceededException e) {
         return error(HttpStatus.PAYLOAD_TOO_LARGE, "Photo must be 5 MB or smaller.");
     }
 
     @ExceptionHandler(MultipartException.class)
-    public ResponseEntity<Map<String, Object>> handleMultipart(MultipartException e) {
+    public ResponseEntity<ProblemDetail> handleMultipart(MultipartException e) {
         return error(HttpStatus.BAD_REQUEST, "Please check the request.");
     }
 
     // two requests at the same moment broke a unique rule (e.g. the same flag twice)
     @ExceptionHandler(DataIntegrityViolationException.class)
-    public ResponseEntity<Map<String, Object>> handleDuplicate(DataIntegrityViolationException e) {
+    public ResponseEntity<ProblemDetail> handleDuplicate(DataIntegrityViolationException e) {
         return error(HttpStatus.CONFLICT, "This was already saved.");
     }
 
@@ -136,13 +158,13 @@ public class GlobalExceptionHandler {
     // in RescueCase (optimistic locking) and MySQL stopping one of two saves that wait for each other (deadlock).
     // The first person wins, the second one is asked to refresh.
     @ExceptionHandler(ConcurrencyFailureException.class)
-    public ResponseEntity<Map<String, Object>> handleSameTime(ConcurrencyFailureException e) {
+    public ResponseEntity<ProblemDetail> handleSameTime(ConcurrencyFailureException e) {
         return error(HttpStatus.CONFLICT, "Someone else just changed this SOS. Please refresh.");
     }
 
     // anything else: log it for us, plain message for the user
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String, Object>> handleAny(Exception e) {
+    public ResponseEntity<ProblemDetail> handleAny(Exception e) {
         System.out.println("[ERROR] " + e);
         e.printStackTrace();
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Please try again.");

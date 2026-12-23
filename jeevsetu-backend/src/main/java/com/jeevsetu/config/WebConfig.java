@@ -24,8 +24,8 @@ public class WebConfig implements WebMvcConfigurer {
                     return true;
                 }
                 response.setStatus(503);
-                response.setContentType("application/json");
-                response.getWriter().write("{\"message\":\"JeevSetu is starting up, please try again in a few seconds.\"}");
+                response.setContentType("application/problem+json");
+                response.getWriter().write(GlobalExceptionHandler.problemJson(503, "JeevSetu is starting up, please try again in a few seconds."));
                 return false;
             }
         }).addPathPatterns("/api/**").excludePathPatterns("/api/ping");

@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -145,5 +146,23 @@ class ApiSecurityTest {
                 .andExpect(jsonPath("$.trace").doesNotExist());
         mvc.perform(get("/api/cases").param("lat", "19.1"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Send both lat and lng."));
+    }
+
+    @Test
+    @DisplayName("errors are RFC 9457 problem details (application/problem+json) and keep \"message\" for React")
+    void problemDetailShape() throws Exception {
+        mvc.perform(get("/api/cases/999999"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.title").value("Not Found"))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.detail").value("SOS not found."))
+                .andExpect(jsonPath("$.message").value("SOS not found."));
+        // the security errors (401) have the same shape
+        mvc.perform(get("/api/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.detail").value("Please log in again."));
     }
 }
