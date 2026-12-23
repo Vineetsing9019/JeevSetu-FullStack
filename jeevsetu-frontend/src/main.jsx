@@ -8,6 +8,7 @@ import { AuthProvider } from './auth';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import { wakeServer } from './api';
+import './pwa'; // installable app + works offline (see pwa.js)
 
 // start waking the free server at once, while the first screen loads
 wakeServer();
