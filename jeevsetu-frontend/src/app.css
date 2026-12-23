@@ -588,3 +588,8 @@ small, .small { font-size: max(.875em, 12.5px); }
 .guest-links { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--ink-3); text-align: center; }
 .guest-links-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; }
 .guest-links a { min-height: 32px; display: inline-flex; align-items: center; font-weight: 600; font-size: 14px; color: var(--brand-dark); text-decoration: none; }
+
+/* Report: the real street address under the SOS pin (map/location work) */
+.pin-addr { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: 13.5px; line-height: 1.35; color: var(--ink); }
+.pin-addr svg { flex: none; margin-top: 1px; color: var(--ink-2); }
+.gps-rough { color: #B45309; }

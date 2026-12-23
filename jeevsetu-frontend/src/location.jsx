@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api } from './api';
 import { useAuth } from './auth';
-import { DEFAULT_PLACE, getBrowserLocation } from './geo';
+import { DEFAULT_PLACE, findPlace, getBrowserLocation } from './geo';
 
 // Where the user is (the "viewer") and how far they want to see SOS (radius in km, 0 = any distance).
 // Kept in the browser so a refresh keeps it. When a logged-in user picks a place, it is also
@@ -43,10 +43,19 @@ export function LocationProvider({ children }) {
     }
   }
 
-  // GPS -> viewer. Throws an Error with a plain message when blocked.
+  // GPS -> viewer, named by its real area ("Kulgaon, Badlapur") like a maps app.
+  // Throws an Error with a plain message when blocked.
   async function goLive() {
     const p = await getBrowserLocation();
-    await setViewer({ name: 'Your live location', lat: p.lat, lng: p.lng, real: true });
+    const place = await findPlace(p.lat, p.lng);
+    await setViewer({
+      name: place?.short || 'Your live location',
+      address: place?.full || '',
+      lat: p.lat,
+      lng: p.lng,
+      accuracy: p.accuracy,
+      real: true,
+    });
     return p;
   }
 

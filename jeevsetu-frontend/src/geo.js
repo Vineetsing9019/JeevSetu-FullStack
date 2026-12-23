@@ -1,4 +1,4 @@
-// Location helpers. All free: browser GPS, OpenStreetMap search (Nominatim) and Google Maps links.
+// Location helpers. All free: browser GPS, OpenStreetMap search and street addresses (Nominatim) and Google Maps links.
 // The distance itself is worked out on the server (Haversine in Geo.java) and comes as distanceKm.
 
 // 0.8 -> "800 m", 3.24 -> "3.2 km", 27.6 -> "28 km"
@@ -48,17 +48,40 @@ export const PLACES = [
 ];
 export const DEFAULT_PLACE = PLACES[4]; // Thane station
 
-// Browser location (works on localhost or https). timeout = how long to wait for the GPS, in ms.
-export function getBrowserLocation(timeout = 12000) {
+// Browser location (works on localhost or https). A phone's first reading is often rough (Wi-Fi or
+// mobile tower), and the GPS gets sharper over a few seconds. So we listen for a short while and keep
+// the most accurate reading: we stop as soon as one is within goodEnough metres, or 4 s after the
+// first reading, or at timeout (ms). A laptop has no GPS, so its reading can be 1-5 km off.
+export function getBrowserLocation(timeout = 12000, goodEnough = 30) {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) {
       reject(new Error('This browser cannot share location.'));
       return;
     }
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }),
-      (e) => reject(new Error(e.code === 1 ? 'Location permission was blocked.' : 'Could not find your location.')),
-      { enableHighAccuracy: true, timeout, maximumAge: 60000 },
+    let best = null;
+    let done = false;
+    let watchId = null;
+    let settle = null;
+    const finish = (fn) => {
+      if (done) return;
+      done = true;
+      if (watchId != null) navigator.geolocation.clearWatch(watchId);
+      clearTimeout(limit);
+      clearTimeout(settle);
+      fn();
+    };
+    const limit = setTimeout(() => finish(() => (best ? resolve(best) : reject(new Error('Could not find your location.')))), timeout);
+    watchId = navigator.geolocation.watchPosition(
+      (p) => {
+        const fix = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) };
+        if (!best || fix.accuracy < best.accuracy) best = fix;
+        if (fix.accuracy <= goodEnough) finish(() => resolve(best));
+        else if (!settle) settle = setTimeout(() => finish(() => resolve(best)), 4000);
+      },
+      (e) => {
+        if (e.code === 1) finish(() => reject(new Error('Location permission was blocked.')));
+      },
+      { enableHighAccuracy: true, timeout, maximumAge: 0 },
     );
   });
 }
@@ -82,22 +105,45 @@ export async function findAddress(text) {
   return { lat: Number(list[0].lat), lng: Number(list[0].lon), label: list[0].display_name };
 }
 
-// Point -> city name (for the SOS). Gives up after 4 seconds and returns '' (the server then uses the profile city).
-export async function findCity(lat, lng) {
+// Point -> real address, like a maps app shows it (free OpenStreetMap lookup, street level).
+// Returns { short: "Kulgaon, Badlapur", full: "Station Road, Kulgaon, Badlapur, 421503", city: "Badlapur" },
+// or null when the lookup fails (no internet, or 4 seconds passed). Answers are kept, so moving the
+// pin back to the same spot (or sending the SOS) does not ask OpenStreetMap again.
+const placeCache = new Map();
+const uniq = (parts) => parts.filter((p, i) => p && parts.indexOf(p) === i);
+
+export async function findPlace(lat, lng) {
+  const key = `${Number(lat).toFixed(5)},${Number(lng).toFixed(5)}`;
+  if (placeCache.has(key)) return placeCache.get(key);
   try {
     await politeWait();
-    const url = `https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&lat=${lat}&lon=${lng}`;
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&addressdetails=1&accept-language=en&lat=${lat}&lon=${lng}`;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 4000);
     const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal });
     clearTimeout(timer);
-    if (!res.ok) return '';
+    if (!res.ok) return null;
     const data = await res.json();
     const a = data.address || {};
-    const city = a.city || a.town || a.village || a.county || a.state_district || '';
-    // keep only letters, spaces and dots, like the server's city rule
-    return city.replace(/[^A-Za-z .]/g, '').trim().slice(0, 40);
+    // town before city: in OSM India the "city" is often the council name ("Kulgaon Badlapur")
+    const city = a.town || a.city || a.village || a.county || a.state_district || '';
+    const area = a.suburb || a.neighbourhood || a.quarter || a.residential || a.hamlet || a.city_district || '';
+    const road = [a.house_number, a.road || a.pedestrian || a.footway].filter(Boolean).join(' ');
+    const spot = a.amenity || a.shop || a.building || (a.railway ? a.railway + ' station' : '');
+    const short = uniq([area, city]).join(', ') || (data.display_name || '').split(', ').slice(0, 2).join(', ');
+    const full = uniq([spot, road, area, city, a.postcode]).join(', ').slice(0, 200);
+    if (!short && !full) return null;
+    const place = { short: short.slice(0, 60), full: full || short, city };
+    placeCache.set(key, place);
+    return place;
   } catch {
-    return '';
+    return null;
   }
+}
+
+// Point -> city name (for the SOS). Returns '' when unknown (the server then uses the profile city).
+export async function findCity(lat, lng) {
+  const place = await findPlace(lat, lng);
+  // keep only letters, spaces and dots, like the server's city rule
+  return (place?.city || '').replace(/[^A-Za-z .]/g, '').trim().slice(0, 40);
 }

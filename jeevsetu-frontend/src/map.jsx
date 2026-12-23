@@ -1,12 +1,18 @@
-// Maps with Leaflet + OpenStreetMap (free, no API key).
+// Maps with Leaflet. The map pictures are OpenStreetMap's "Humanitarian" style (hosted by
+// OpenStreetMap France): a clean, Google Maps-like look with roads, hospitals and places clearly named.
+// Free, no API key and no card. (CARTO's free tiles now show an "API key required" mark, so not those.)
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Circle, MapContainer, Marker, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import { ACTIVE, CLINIC_TYPES, STATUS, URGENCY, animal, caseTitle } from './meta';
 
-const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const TILE = 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png';
+const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, tiles by <a href="https://www.hotosm.org/">HOT</a> on <a href="https://openstreetmap.fr/">OSM France</a>';
+const tileProps = { url: TILE, attribution: ATTR, subdomains: 'abc', maxZoom: 19 };
+// the blue "how sure is the GPS" ring around a live spot (hidden when it is wider than 1 km: then it only tints the whole map)
+const ringStyle = { color: '#2563EB', weight: 1, fillColor: '#2563EB', fillOpacity: 0.12 };
+const showRing = (m) => m != null && m > 0 && m <= 1000;
 
 // Cases and clinics from the API have latitude/longitude; the viewer has lat/lng. This reads both.
 const lat = (p) => (p.latitude != null ? p.latitude : p.lat);
@@ -54,13 +60,16 @@ export function CaseMap({ cases = [], viewer, clinics = [], height = 420, radius
   return (
     <div className={`map-box${fill ? ' map-fill' : ''}${still ? ' map-still' : ''}`} style={fill ? undefined : { height }}>
       <MapContainer center={[lat(start), lng(start)]} zoom={still ? maxZoom : 12} scrollWheelZoom={false} {...lock} style={{ height: '100%', width: '100%' }}>
-        <TileLayer url={TILE} attribution={ATTR} />
+        <TileLayer {...tileProps} />
+        {showMe && viewer && viewer.real && showRing(viewer.accuracy) && (
+          <Circle center={[viewer.lat, viewer.lng]} radius={viewer.accuracy} pathOptions={ringStyle} interactive={false} />
+        )}
         {showMe && viewer && radiusKm > 0 && (
           <Circle center={[viewer.lat, viewer.lng]} radius={radiusKm * 1000} pathOptions={{ color: '#0F766E', weight: 1, fillOpacity: 0.04 }} />
         )}
         {showMe && viewer && (
           <Marker position={[viewer.lat, viewer.lng]} icon={meIcon}>
-            <Popup>You: {viewer.name}</Popup>
+            <Popup>{viewer.real ? 'You are here' : 'You'}: {viewer.address || viewer.name}</Popup>
           </Marker>
         )}
         {clinics.map((k) => (
@@ -104,12 +113,13 @@ function FollowPin({ value }) {
 }
 
 // Report page and admin clinic form: a pin you can drag or move by tapping the map.
-// value = { lat, lng }
-export function PickMap({ value, onChange, height = 230 }) {
+// value = { lat, lng }; accuracy = metres of the GPS reading, drawn as a blue ring (null = no ring)
+export function PickMap({ value, onChange, height = 230, accuracy = null }) {
   return (
     <div className="map-box" style={{ height }}>
       <MapContainer center={[value.lat, value.lng]} zoom={16} scrollWheelZoom={false} style={{ height: '100%', width: '100%' }}>
-        <TileLayer url={TILE} attribution={ATTR} />
+        <TileLayer {...tileProps} />
+        {showRing(accuracy) && <Circle center={[value.lat, value.lng]} radius={accuracy} pathOptions={ringStyle} interactive={false} />}
         <Marker
           position={[value.lat, value.lng]}
           icon={sosIcon}

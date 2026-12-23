@@ -11,7 +11,7 @@ import { useViewer } from '../location';
 import { useToast } from '../toast';
 import { ANIMALS, PROBLEMS, URGENCY, URGENCY_LIST, animalName, caseTitle } from '../meta';
 import { ANIMAL_OTHER, CASE_ADDRESS, CHOOSE, LANDMARK, NOTE, checkPhoto } from '../rules';
-import { findAddress, findCity, getBrowserLocation } from '../geo';
+import { findAddress, findCity, findPlace, getBrowserLocation } from '../geo';
 import { dataUrlToBlob, shrinkImage } from '../photo';
 import { PickMap } from '../map';
 import { Camera, cameraWorks } from '../camera';
@@ -41,6 +41,9 @@ export default function Report() {
   const movedByHand = useRef(false);
   const [addrBusy, setAddrBusy] = useState(false);
   const [addrMsg, setAddrMsg] = useState('');
+  // the real street address under the pin (looked up a moment after the pin stops moving); null while unknown
+  const [pinPlace, setPinPlace] = useState(null);
+  const [pinLooking, setPinLooking] = useState(false);
   const [sendErr, setSendErr] = useState('');
   const fileRef = useRef(null);   // gallery: no "capture", so the phone opens the gallery
   const cameraRef = useRef(null); // camera: capture="environment" opens the back camera
@@ -139,6 +142,21 @@ export default function Report() {
   // as soon as the page opens (step 1), so the GPS is ready by the "Where is it?" step
   useEffect(() => { findMe(false); }, [findMe]);
 
+  // Pin moved -> look up its address 1 s after it stops (OpenStreetMap allows 1 lookup per second; answers are cached)
+  useEffect(() => {
+    if (pt.lat == null || pt.lng == null) return undefined;
+    let gone = false;
+    setPinLooking(true);
+    const t = setTimeout(async () => {
+      const place = await findPlace(pt.lat, pt.lng);
+      if (!gone) {
+        setPinPlace(place);
+        setPinLooking(false);
+      }
+    }, 1000);
+    return () => { gone = true; clearTimeout(t); };
+  }, [pt.lat, pt.lng]);
+
   // dragging the pin or tapping the map
   const movePin = (p) => {
     movedByHand.current = true;
@@ -150,7 +168,11 @@ export default function Report() {
   const savedName = viewer.real ? 'the last place your phone found' : viewer.name;
   let gpsText = '';
   if (gps.state === 'finding') gpsText = 'Finding your location…';
-  if (gps.state === 'live') gpsText = `Your location (±${gps.accuracy} m)`;
+  if (gps.state === 'live') {
+    gpsText = gps.accuracy > 500
+      ? `Rough location only (±${(gps.accuracy / 1000).toFixed(1)} km). Drag the pin to the exact spot.`
+      : `Your location (±${gps.accuracy} m)`;
+  }
   if (gps.state === 'moved') gpsText = 'Pin placed by you';
   if (gps.state === 'failed') gpsText = `Couldn’t get GPS — drag the pin or tap Use my location. For now the pin is at your saved place: ${savedName}.`;
 
@@ -185,13 +207,15 @@ export default function Report() {
     }
     // the city of the pin (free OpenStreetMap lookup); if that fails, the user's own city
     const city = (await findCity(pt.lat, pt.lng)) || user.city || '';
+    // no typed address -> send the address the map found under the pin
+    const sendAddress = (form.address || '').trim() || pinPlace?.full || '';
     const data = new FormData();
     data.append('animal', form.animal);
     if (form.animal === 'OTHER') data.append('animalOther', form.animalOther);
     data.append('problem', form.problem);
     data.append('urgency', form.urgency);
     if (form.note) data.append('note', form.note);
-    if (form.address) data.append('address', form.address);
+    if (sendAddress) data.append('address', sendAddress);
     if (form.landmark) data.append('landmark', form.landmark);
     if (city) data.append('city', city);
     data.append('latitude', pt.lat);
@@ -307,8 +331,12 @@ export default function Report() {
           <>
             <h2 className="q">Where is it?</h2>
             <p className="q-sub">Drag the pin or tap the map to the exact spot, or type the address.</p>
-            <PickMap value={pt} onChange={movePin} height={240} />
-            <p className={`gps-line gps-${gps.state}`} role="status">
+            <PickMap value={pt} onChange={movePin} height={240} accuracy={gps.state === 'live' ? gps.accuracy : null} />
+            <p className="pin-addr" role="status">
+              <Icon name="pin" size={16} />
+              <span>{pinLooking && !pinPlace ? 'Finding the address…' : (pinPlace?.full || 'Address not found. Type it below.')}</span>
+            </p>
+            <p className={`gps-line gps-${gps.state === 'live' && gps.accuracy > 500 ? 'rough' : gps.state}`} role="status">
               {gps.state === 'finding' && <span className="spinner-border spinner-border-sm" aria-hidden="true" />}
               {gpsText}
             </p>
@@ -325,6 +353,7 @@ export default function Report() {
               </Button>
             )}
             {addrMsg && <p className="hint">{addrMsg}</p>}
+            {!address.trim() && pinPlace?.full && <p className="hint">If you leave it empty, the address above is sent with the SOS.</p>}
             <Field label="Landmark (optional)" error={errors.landmark?.message}>
               <input className="input" maxLength={80} placeholder="e.g. near the bus stop" {...register('landmark', LANDMARK)} />
             </Field>
