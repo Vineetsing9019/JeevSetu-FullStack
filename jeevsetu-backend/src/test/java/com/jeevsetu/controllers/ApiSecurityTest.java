@@ -29,7 +29,8 @@ import com.jayway.jsonpath.JsonPath;
 @SpringBootTest(properties = {
         // a test-only signing key (Base64, 48 bytes); the real one comes from JWT_SECRET
         "app.jwt.secret=dGVzdC1vbmx5LWtleS1mb3ItamVldnNldHUtdW5pdC10ZXN0cy0xMjM0NTY3OA==",
-        "app.otp.print-code=false" })
+        "app.otp.print-code=false",
+        "app.rate-limit.enabled=false" })    // RateLimitTest checks the limits
 @AutoConfigureMockMvc
 @ActiveProfiles("demo")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
