@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import com.jeevsetu.models.CaseStatus;
@@ -64,6 +65,11 @@ public interface RescueCaseRepository extends JpaRepository<RescueCase, Long> {
     List<RescueCase> findByClinicId(Long clinicId);
 
     long countByReporterIdAndStatusAndRemovedFalse(Long reporterId, CaseStatus status);
+
+    // the photo was deleted (demo photo limit): the SOS stays, without the photo
+    @Modifying
+    @Query("update RescueCase c set c.photoId = null where c.photoId in :ids")
+    int clearPhotos(List<Long> ids);
 
     // CaseTimeoutJob: helpers who said "I'm going" before this time and never reached (sample SOS skipped)
     @EntityGraph(attributePaths = { "reporter", "helper" })

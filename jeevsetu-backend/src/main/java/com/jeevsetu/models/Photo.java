@@ -26,6 +26,8 @@ public class Photo {
     @Column(columnDefinition = "LONGBLOB")
     private byte[] data;                // the file bytes (max 5 MB)
 
+    private boolean demo;               // a sample photo (DemoData): never deleted by the demo photo limit
+
     private LocalDateTime createdAt = LocalDateTime.now().withNano(0);
 
     public Photo() {
@@ -46,6 +48,9 @@ public class Photo {
 
     public byte[] getData() { return data; }
     public void setData(byte[] data) { this.data = data; }
+
+    public boolean isDemo() { return demo; }
+    public void setDemo(boolean demo) { this.demo = demo; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

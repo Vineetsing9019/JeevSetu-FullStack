@@ -1,9 +1,12 @@
 package com.jeevsetu.services;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -33,6 +36,15 @@ public class PhotoService {
     @Autowired
     private CaseUpdateRepository updateRepository;
 
+    // true only on the public online demo (a small free server, the database is in memory)
+    @Value("${app.demo.show-code:false}")
+    private boolean publicDemo;
+
+    // the app makes every photo small (max 1000 px JPEG, about 200 KB) before uploading,
+    // so 2 MB on the demo is plenty, and 150 x 2 MB can never fill the server's memory
+    private static final long DEMO_MAX_BYTES = 2L * 1024 * 1024;
+    static final int DEMO_MAX_PHOTOS = 150;
+
     // Saves the photo and returns its id. No photo (or an empty one) -> null.
     public Long save(MultipartFile file) {
         if (file == null || file.isEmpty()) {
@@ -40,6 +52,9 @@ public class PhotoService {
         }
         if (file.getSize() > MAX_BYTES) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Photo must be 5 MB or smaller.");
+        }
+        if (publicDemo && file.getSize() > DEMO_MAX_BYTES) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "On the free demo a photo must be 2 MB or smaller.");
         }
         byte[] bytes;
         try {
@@ -52,12 +67,31 @@ public class PhotoService {
         if (type == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, WRONG_TYPE);
         }
-        return photoRepository.save(new Photo(type, bytes)).getId();
+        Long id = photoRepository.save(new Photo(type, bytes)).getId();
+        if (publicDemo) {
+            keepNewestOnDemo();
+        }
+        return id;
+    }
+
+    // The demo keeps its database in memory (512 MB server). So it keeps only the newest 150 uploaded photos:
+    // older ones are deleted and their SOS / timeline line simply shows no photo. Sample photos are never deleted.
+    private void keepNewestOnDemo() {
+        List<Long> ids = photoRepository.findUploadedIdsOldestFirst();
+        if (ids.size() <= DEMO_MAX_PHOTOS) {
+            return;
+        }
+        List<Long> old = new ArrayList<>(ids.subList(0, ids.size() - DEMO_MAX_PHOTOS));
+        caseRepository.clearPhotos(old);
+        updateRepository.clearPhotos(old);
+        photoRepository.deleteAllByIdInBatch(old);
     }
 
     // Saves bytes we already trust (the demo photos)
     public Long saveBytes(byte[] bytes) {
-        return photoRepository.save(new Photo(imageType(bytes), bytes)).getId();
+        Photo photo = new Photo(imageType(bytes), bytes);
+        photo.setDemo(true);
+        return photoRepository.save(photo).getId();
     }
 
     // GET /api/photos/{id}. A photo of an SOS the admin removed is hidden ("not found")
