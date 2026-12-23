@@ -1,5 +1,5 @@
 // Every screen of the app and who can open it. On a laptop the app shows inside a phone frame.
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { LayerCtx } from './ui';
 import { ToastProvider, useToast } from './toast';
@@ -7,33 +7,47 @@ import { LocationProvider } from './location';
 import { PulseProvider } from './pulse';
 import { WakingBar } from './shell';
 import Protected, { GuestOnly } from './components/Protected';
+import { Loading } from './ui';
+
+// Faster first screen: only Welcome, Login and Home are in the first download.
+// Every other page is its own small file, fetched in the background right after
+// the first screen shows, so opening a page later is still instant.
+const loaders = [];
+function page(load) {
+  loaders.push(load);
+  return lazy(load);
+}
+function preloadPages() {
+  const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
+  idle(() => loaders.forEach((load) => load().catch(() => {})));
+}
 
 import Welcome from './pages/Welcome';
 import Login from './pages/Login';
-import Register from './pages/Register';
-import Verify from './pages/Verify';
-import Forgot from './pages/Forgot';
-import Reset from './pages/Reset';
+const Register = page(() => import('./pages/Register'));
+const Verify = page(() => import('./pages/Verify'));
+const Forgot = page(() => import('./pages/Forgot'));
+const Reset = page(() => import('./pages/Reset'));
 import Home from './pages/Home';
-import Report from './pages/Report';
-import Sent from './pages/Sent';
-import CaseDetails from './pages/CaseDetails';
-import Mine from './pages/Mine';
-import Nearby from './pages/Nearby';
-import Clinics from './pages/Clinics';
-import ClinicDetails from './pages/ClinicDetails';
-import Help from './pages/Help';
-import QuickCheck from './pages/QuickCheck';
-import Helplines from './pages/Helplines';
-import Notifications from './pages/Notifications';
-import Profile from './pages/Profile';
-import EditProfile from './pages/EditProfile';
-import ChangePassword from './pages/ChangePassword';
+const Report = page(() => import('./pages/Report'));
+const Sent = page(() => import('./pages/Sent'));
+const CaseDetails = page(() => import('./pages/CaseDetails'));
+const Mine = page(() => import('./pages/Mine'));
+const Nearby = page(() => import('./pages/Nearby'));
+const Clinics = page(() => import('./pages/Clinics'));
+const ClinicDetails = page(() => import('./pages/ClinicDetails'));
+const Help = page(() => import('./pages/Help'));
+const QuickCheck = page(() => import('./pages/QuickCheck'));
+const Helplines = page(() => import('./pages/Helplines'));
+const Notifications = page(() => import('./pages/Notifications'));
+const Profile = page(() => import('./pages/Profile'));
+const EditProfile = page(() => import('./pages/EditProfile'));
+const ChangePassword = page(() => import('./pages/ChangePassword'));
 import NotFound from './pages/NotFound';
-import Flagged from './pages/admin/Flagged';
-import Users from './pages/admin/Users';
-import AdminClinics from './pages/admin/AdminClinics';
-import AdminHelplines from './pages/admin/AdminHelplines';
+const Flagged = page(() => import('./pages/admin/Flagged'));
+const Users = page(() => import('./pages/admin/Users'));
+const AdminClinics = page(() => import('./pages/admin/AdminClinics'));
+const AdminHelplines = page(() => import('./pages/admin/AdminHelplines'));
 
 const user = (el) => <Protected>{el}</Protected>;
 const admin = (el) => <Protected adminOnly>{el}</Protected>;
@@ -53,6 +67,7 @@ function RedirectNotice() {
 
 export default function App() {
   const [layer, setLayer] = useState(null);
+  useEffect(preloadPages, []);
   return (
     <div className="stage">
       <div className="device">
@@ -63,6 +78,7 @@ export default function App() {
                 <div className="app-root">
                   <WakingBar />
                   <RedirectNotice />
+                  <Suspense fallback={<Loading />}>
                   <Routes>
                     {/* guests */}
                     <Route path="/welcome" element={guest(<Welcome />)} />
@@ -99,6 +115,7 @@ export default function App() {
 
                     <Route path="*" element={<NotFound />} />
                   </Routes>
+                  </Suspense>
                   <div id="app-layer" ref={setLayer} />
                 </div>
               </PulseProvider>
