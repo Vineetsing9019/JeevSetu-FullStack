@@ -198,6 +198,12 @@ public class AuthService {
         }
 
         if (!passwordEncoder.matches(form.password(), user.getPassword())) {
+            // On the public demo the sample accounts (Try as User / Try as Admin) are never locked,
+            // or a stranger could lock the admin out with 5 wrong passwords. The rate limit
+            // (RateLimitFilter: 10 logins a minute per IP) stops password guessing there instead.
+            if (showCode && user.isDemoAccount()) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Wrong email or password.");
+            }
             user.setFailedLogins(user.getFailedLogins() + 1);
             if (user.getFailedLogins() >= MAX_WRONG_PASSWORDS) {
                 user.setFailedLogins(0);
