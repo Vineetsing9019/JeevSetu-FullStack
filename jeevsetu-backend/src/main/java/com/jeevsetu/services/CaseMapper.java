@@ -11,11 +11,13 @@ import org.springframework.stereotype.Component;
 import com.jeevsetu.dto.Dtos.CaseDto;
 import com.jeevsetu.dto.Dtos.ClinicDto;
 import com.jeevsetu.dto.Dtos.ClinicRef;
+import com.jeevsetu.dto.Dtos.ContactDto;
 import com.jeevsetu.dto.Dtos.HelplineDto;
 import com.jeevsetu.dto.Dtos.PersonDto;
 import com.jeevsetu.dto.Dtos.UpdateDto;
 import com.jeevsetu.dto.Dtos.UserDto;
 import com.jeevsetu.models.Animal;
+import com.jeevsetu.models.CaseStatus;
 import com.jeevsetu.models.CaseUpdate;
 import com.jeevsetu.models.Clinic;
 import com.jeevsetu.models.Helpline;
@@ -25,6 +27,7 @@ import com.jeevsetu.repositories.CaseFlagRepository;
 
 // Turns database rows into the JSON shapes of docs/API.md.
 // Public data only: reporter and helper are sent as { id, name }, never email or phone.
+// The one exception is "contact": the reporter and the helper see each other's phone while the rescue is on.
 @Component
 public class CaseMapper {
 
@@ -113,7 +116,26 @@ public class CaseMapper {
                 flagged.contains(c.getId()), c.isReviewed(),
                 c.isDemo(), GeoUtil.distanceOrNull(lat, lng, c.getLatitude(), c.getLongitude()),
                 c.getCreatedAt(), c.getUpdatedAt(), c.getGoingAt(), c.getReachedAt(),
-                c.getAtVetAt(), c.getSafeAt(), c.getClosedAt());
+                c.getAtVetAt(), c.getSafeAt(), c.getClosedAt(),
+                contact(c, viewer));
+    }
+
+    // The reporter gets the helper's name and phone, the helper gets the reporter's,
+    // only while the rescue is going on (GOING or AT_VET). Everyone else (and every other status) gets null.
+    public ContactDto contact(RescueCase c, User viewer) {
+        boolean rescueOn = c.getStatus() == CaseStatus.GOING || c.getStatus() == CaseStatus.AT_VET;
+        User reporter = c.getReporter();
+        User helper = c.getHelper();
+        if (viewer == null || !rescueOn || reporter == null || helper == null || c.isRemoved()) {
+            return null;
+        }
+        if (viewer.getId().equals(reporter.getId())) {
+            return new ContactDto("helper", helper.getName(), helper.getPhone());
+        }
+        if (viewer.getId().equals(helper.getId())) {
+            return new ContactDto("reporter", reporter.getName(), reporter.getPhone());
+        }
+        return null;
     }
 
     public UpdateDto update(CaseUpdate u) {

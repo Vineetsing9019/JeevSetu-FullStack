@@ -40,7 +40,13 @@ public class Dtos {
             boolean removed, String removedReason, int flagCount, boolean flaggedByMe, boolean reviewed,
             boolean demo, Double distanceKm,
             LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime goingAt, LocalDateTime reachedAt,
-            LocalDateTime atVetAt, LocalDateTime safeAt, LocalDateTime closedAt) {
+            LocalDateTime atVetAt, LocalDateTime safeAt, LocalDateTime closedAt,
+            ContactDto contact) {
+    }
+
+    // Inside a CaseDto: the other person's name and phone, so the reporter and the helper can call or WhatsApp.
+    // role = "helper" (sent to the reporter) or "reporter" (sent to the helper). Everyone else gets null.
+    public record ContactDto(String role, String name, String phone) {
     }
 
     // 2.4 One line in the timeline
