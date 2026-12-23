@@ -91,7 +91,7 @@ public class RescueCase {
     private String clinicOther;             // or a clinic name the helper typed
 
     @Enumerated(EnumType.STRING)
-    @Column(length = 16)
+    @Column(length = 16, columnDefinition = "varchar(16)")     // plain text, so a new reason (EXPIRED) needs no table change
     private CloseReason closeReason;
 
     @Column(length = 300)

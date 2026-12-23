@@ -1,5 +1,6 @@
 package com.jeevsetu.repositories;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -63,5 +64,13 @@ public interface RescueCaseRepository extends JpaRepository<RescueCase, Long> {
     List<RescueCase> findByClinicId(Long clinicId);
 
     long countByReporterIdAndStatusAndRemovedFalse(Long reporterId, CaseStatus status);
+
+    // CaseTimeoutJob: helpers who said "I'm going" before this time and never reached (sample SOS skipped)
+    @EntityGraph(attributePaths = { "reporter", "helper" })
+    List<RescueCase> findByRemovedFalseAndDemoFalseAndStatusAndReachedFalseAndGoingAtBefore(CaseStatus status, LocalDateTime time);
+
+    // CaseTimeoutJob: SOS with no change since this time (sample SOS skipped)
+    @EntityGraph(attributePaths = { "reporter" })
+    List<RescueCase> findByRemovedFalseAndDemoFalseAndStatusAndUpdatedAtBefore(CaseStatus status, LocalDateTime time);
 
 }

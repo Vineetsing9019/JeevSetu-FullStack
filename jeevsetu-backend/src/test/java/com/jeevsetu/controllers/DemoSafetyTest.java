@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
@@ -23,10 +24,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.jayway.jsonpath.JsonPath;
 import com.jeevsetu.DemoData;
 import com.jeevsetu.dto.Forms;
+import com.jeevsetu.models.CaseStatus;
+import com.jeevsetu.models.RescueCase;
 import com.jeevsetu.repositories.ClinicRepository;
 import com.jeevsetu.repositories.HelplineRepository;
 import com.jeevsetu.repositories.RescueCaseRepository;
 import com.jeevsetu.repositories.UserRepository;
+import com.jeevsetu.services.CaseTimeoutJob;
 
 // The public online demo ("demo" profile: app.demo.show-code=true). Anybody can press Try as Admin there,
 // so it must not leak real people's data, and nobody may break the sample data for the next visitor.
@@ -45,6 +49,7 @@ class DemoSafetyTest {
     @Autowired private RescueCaseRepository caseRepository;
     @Autowired private ClinicRepository clinicRepository;
     @Autowired private HelplineRepository helplineRepository;
+    @Autowired private CaseTimeoutJob timeoutJob;
 
     private String json(String... pairs) {
         StringBuilder sb = new StringBuilder("{");
@@ -168,6 +173,26 @@ class DemoSafetyTest {
     void samplePhonesAreValid() {
         clinicRepository.findAll().forEach(c -> assertThat(c.getPhone()).matches(Forms.CLINIC_PHONE));
         helplineRepository.findAll().forEach(h -> assertThat(h.getPhone()).matches(Forms.CLINIC_PHONE));
+    }
+
+    @Test
+    @DisplayName("auto-release job on the real database: a late non-sample helper is released, sample SOS stay as they are")
+    void autoReleaseJob() {
+        List<RescueCase> going = caseRepository.findAll().stream()
+                .filter(c -> c.getStatus() == CaseStatus.GOING && !c.isReached()).toList();
+        assertThat(going.size()).isGreaterThanOrEqualTo(2);
+        RescueCase late = going.get(0);
+        late.setDemo(false);                                    // like an SOS a visitor made
+        late.setGoingAt(LocalDateTime.now().minusMinutes(90));
+        caseRepository.save(late);
+        RescueCase sample = going.get(1);
+        sample.setGoingAt(LocalDateTime.now().minusMinutes(90));
+        caseRepository.save(sample);
+
+        timeoutJob.run();
+
+        assertThat(caseRepository.findById(late.getId()).orElseThrow().getStatus()).isEqualTo(CaseStatus.OPEN);
+        assertThat(caseRepository.findById(sample.getId()).orElseThrow().getStatus()).isEqualTo(CaseStatus.GOING);
     }
 
     @Test
