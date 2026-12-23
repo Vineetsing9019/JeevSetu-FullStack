@@ -84,6 +84,17 @@ public class AuthService {
         }
     }
 
+    // On the public demo no email can be sent, and showing a reset code on screen would let anyone
+    // take over any account made there. So password reset is simply off on the demo.
+    public static final String DEMO_NO_RESET =
+            "The free demo can't send emails, so password reset is off here. Make a new account or use Try as User.";
+
+    private void stopResetOnDemo() {
+        if (showCode) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, DEMO_NO_RESET);
+        }
+    }
+
     private LocalDateTime now() {
         return LocalDateTime.now().withNano(0);
     }
@@ -152,21 +163,22 @@ public class AuthService {
     }
 
     public Map<String, Object> resendCode(ResendForm form) {
+        boolean wantsVerify = OtpService.VERIFY_EMAIL.equals(form.purpose());
+        if (!wantsVerify) {
+            stopResetOnDemo();      // a reset code is never shown on screen
+        }
         Optional<User> found = userRepository.findByEmailIgnoreCase(form.email());
         String code = null;
         if (found.isPresent()) {
             User user = found.get();
-            boolean wantsVerify = OtpService.VERIFY_EMAIL.equals(form.purpose());
             // a verify code only makes sense for an account that is not verified yet
-            if (!wantsVerify) {
-                stopIfDemoSample(user, "Password reset is turned off for sample accounts on the demo.");
-            }
             if (!wantsVerify || !user.isVerified()) {
                 code = otpService.sendCode(user.getEmail(), user.getName(), form.purpose(), !user.isDemoAccount());
             }
         }
-        // the same answer for unknown emails, so nobody can find out who has an account
-        return message("We sent a new code.", code);
+        // the same answer for unknown emails, so nobody can find out who has an account.
+        // Only a verify code may go back on the demo (devCode): it proves an email the person typed themself.
+        return message("We sent a new code.", wantsVerify ? code : null);
     }
 
     // ---------- login ----------
@@ -225,17 +237,18 @@ public class AuthService {
     // ---------- forgot / reset password ----------
 
     public Map<String, Object> forgotPassword(EmailForm form) {
+        stopResetOnDemo();      // the same answer for every email, so it tells nobody who has an account
         Optional<User> found = userRepository.findByEmailIgnoreCase(form.email());
-        String code = null;
         if (found.isPresent()) {
             User user = found.get();
-            stopIfDemoSample(user, "Password reset is turned off for sample accounts on the demo.");
-            code = otpService.sendCode(user.getEmail(), user.getName(), OtpService.RESET_PASSWORD, !user.isDemoAccount());
+            otpService.sendCode(user.getEmail(), user.getName(), OtpService.RESET_PASSWORD, !user.isDemoAccount());
         }
-        return message("If this email has an account, we sent a code to it.", code);
+        // the reset code is never sent back (no devCode): it must only arrive by email
+        return message("If this email has an account, we sent a code to it.", null);
     }
 
     public Map<String, Object> resetPassword(ResetForm form) {
+        stopResetOnDemo();
         User user = userRepository.findByEmailIgnoreCase(form.email())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Wrong or expired code."));
 
