@@ -12,13 +12,18 @@ Both builders follow this file exactly. If something here is wrong, change this 
 
 ## 1. Errors
 
-Every error body is exactly:
+Every error is an RFC 9457 problem detail (`Content-Type: application/problem+json`):
 
 ```json
-{ "message": "Plain English sentence for the user." }
+{ "title": "Conflict", "status": 409, "detail": "Plain English sentence for the user.", "message": "Plain English sentence for the user." }
 ```
 
+`message` is the same text as `detail` (React reads `message`). `type` is left out (= `about:blank`).
 The only extra fields ever added: `code` and `email` (NOT_VERIFIED login) and `devCode` (demo mode, see 2.9).
+
+Rate limit (per IP, Bucket4j): login 10/min; each of register, verify-email, resend-code, forgot-password,
+reset-password 5 per 10 min; `POST /api/cases` 5 per 10 min; everything else 120/min. Over the limit:
+429 `"Too many requests. Please wait N seconds and try again."` with a `Retry-After: N` header (exposed to CORS).
 
 | Status | When |
 |---|---|
@@ -26,9 +31,9 @@ The only extra fields ever added: `code` and `email` (NOT_VERIFIED login) and `d
 | 401 | No token / bad or expired token / blocked user. Message: `"Please log in again."` |
 | 403 | Logged in but not allowed (wrong role, not your case). Login of an unverified user (see 2.4) |
 | 404 | Id not found. Message like `"SOS not found."` / `"Clinic not found."` |
-| 409 | Action not allowed in the current state (e.g. `"Someone is already going to help."`) or duplicate (email taken, already flagged) |
+| 409 | Action not allowed in the current state (e.g. `"Amit is already going to help. Thank you!"`) or duplicate (email taken, already flagged) |
 | 413 | Photo bigger than 5 MB: `"Photo must be 5 MB or smaller."` |
-| 429 | Resend code within 60 s: `"Please wait a minute before asking for a new code."` |
+| 429 | Resend code within 60 s: `"Please wait a minute before asking for a new code."`; 5 wrong passwords: `"Too many tries. Try again in 10 minutes."` (never for sample accounts on the public demo); rate limit (above) |
 | 503 | Demo data still loading: `"JeevSetu is starting up, please try again in a few seconds."` |
 | 500 | Anything else: `"Something went wrong. Please try again."` (never a stack trace) |
 
@@ -76,7 +81,7 @@ No email, phone or address of the reporter or helper is ever public.
   "reached": false,
   "clinic": null,                     // { "id": 3, "name": "..." } or null
   "clinicOther": null,                // typed clinic name when not in the list
-  "closeReason": null,                // ALREADY_HELPED|ANIMAL_GONE|WRONG_REPORT|OTHER, only when CLOSED
+  "closeReason": null,                // ALREADY_HELPED|ANIMAL_GONE|WRONG_REPORT|OTHER, only when CLOSED; EXPIRED = closed by the server after 7 days with no update
   "safeNote": null,                   // optional text written when marked safe
   "removed": false,                   // admin soft-hide
   "removedReason": null,
@@ -86,7 +91,8 @@ No email, phone or address of the reporter or helper is ever public.
   "demo": true,                       // seeded demo case: UI shows a small "Demo" tag
   "distanceKm": 1.2,
   "createdAt": "...", "updatedAt": "...",
-  "goingAt": null, "reachedAt": null, "atVetAt": null, "safeAt": null, "closedAt": null
+  "goingAt": null, "reachedAt": null, "atVetAt": null, "safeAt": null, "closedAt": null,
+  "contact": null                     // { "role": "helper"|"reporter", "name": "Amit Shah", "phone": "9000000002" }: only for the reporter (gets the helper) and the helper (gets the reporter), only while GOING or AT_VET
 }
 ```
 
@@ -148,7 +154,7 @@ When `app.demo.show-code=true` (Render free blocks SMTP), every response that "s
 | POST | `/api/auth/verify-email` | `{ "email", "code" }` | AuthResponse (also sends welcome email + notification) | 400 `"Wrong or expired code."`; 400 after 5 tries `"Too many tries. Ask for a new code."` |
 | POST | `/api/auth/resend-code` | `{ "email", "purpose" }` purpose = `VERIFY_EMAIL`\|`RESET_PASSWORD` | `{ "message": "We sent a new code.", "devCode"? }` | 429; unknown email still returns 200 (does not reveal accounts) |
 | POST | `/api/auth/login` | `{ "email", "password" }` | AuthResponse | 401 `"Wrong email or password."` (same text for unknown email and wrong password); 403 `{ "message": "Please verify your email first. We sent you a new code.", "code": "NOT_VERIFIED", "email": "...", "devCode"? }`; 403 `"Your account is blocked. Please contact the admin."` |
-| POST | `/api/auth/forgot-password` | `{ "email" }` | `{ "message": "If this email has an account, we sent a code to it.", "devCode"? }` (same message whether or not the email exists; `devCode` only if it exists) | 400 |
+| POST | `/api/auth/forgot-password` | `{ "email" }` | `{ "message": "If this email has an account, we sent a code to it." }` (same message whether or not the email exists; never a `devCode`) | 400; public demo: 403 `"The free demo can't send emails, so password reset is off here. Make a new account or use Try as User."` (also for resend-code with RESET_PASSWORD and reset-password) |
 | POST | `/api/auth/reset-password` | `{ "email", "code", "newPassword" }` | `{ "message": "Password changed. Please log in." }` | 400 wrong/expired code |
 
 ## 5. Me (USER)
@@ -245,6 +251,8 @@ Photos are uploaded only through `POST /api/cases` and `POST /api/cases/{id}/upd
 Frontend polls `/count` every 30 s while the tab is visible (no push service).
 
 ## 10. Admin (`/api/admin/**`, ADMIN only; others get 403)
+
+Public demo only (`app.demo.show-code=true`): for accounts that are not sample accounts the users list hides details (name `"Rahul S."`, email `"r•••@gmail.com"`, phone `"98•••••210"`, address / locationName `"Hidden on the demo"`, latitude / longitude null) and search matches the name only. Blocking a sample account and editing / deleting a sample clinic or helpline give 403 `"Not allowed on the public demo, so the next visitor sees the same data."`. The sample data is put back every night at 3:30 am.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
