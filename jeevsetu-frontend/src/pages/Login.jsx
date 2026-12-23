@@ -22,11 +22,15 @@ export default function Login() {
   const loc = useLocation();
   const [params] = useSearchParams();
   const [error, setError] = useState('');
+  const [demoBusy, setDemoBusy] = useState(''); // email of the demo chip being tried
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm();
   // after login, go back to the page that asked for it
   const to = loc.state?.from && loc.state.from !== '/login' ? loc.state.from : '/';
 
+  const busy = isSubmitting || !!demoBusy;
+
   async function signIn(form) {
+    if (demoBusy) return; // already logging in: ignore a second tap
     setError('');
     try {
       const data = await api('/auth/login', { method: 'POST', body: { email: form.email, password: form.password } });
@@ -59,7 +63,7 @@ export default function Login() {
           </Field>
           <p className="right-link"><Link to="/forgot">Forgot password?</Link></p>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <Button type="submit" block busy={isSubmitting}>Log in</Button>
+          <Button type="submit" block busy={busy}>{isSubmitting ? 'Logging in…' : 'Log in'}</Button>
         </form>
         <p className="center-note">New here? <Link to="/register">Create an account</Link></p>
 
@@ -67,9 +71,13 @@ export default function Login() {
           <p>Try the demo in one tap</p>
           <div className="demo-chips">
             {DEMO.map((d) => (
-              <button key={d.email} type="button" className="chip" disabled={isSubmitting}
-                onClick={() => signIn({ email: d.email, password: d.password })}>
-                <span>{d.emoji}</span> {d.label} <small>({d.name})</small>
+              <button key={d.email} type="button" className="chip" disabled={busy}
+                onClick={async () => {
+                  setDemoBusy(d.email);
+                  await signIn({ email: d.email, password: d.password });
+                  setDemoBusy('');
+                }}>
+                <span>{d.emoji}</span> {demoBusy === d.email ? 'Logging in…' : d.label} <small>({d.name})</small>
               </button>
             ))}
           </div>

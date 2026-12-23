@@ -9,7 +9,8 @@ import { PLACES, mapLink } from './geo';
 import { URGENCY, animal, caseTitle, placeText } from './meta';
 import { Icon, Pick, Sheet } from './ui';
 
-// Yellow bar while the free online server wakes up (api.js sends the "js-waking" event).
+// Yellow bar while a request is slow, usually because the free online server is waking up
+// (api.js sends the "js-waking" event after 2.5 s). It does not block the page.
 // A blue line while a saved copy is on screen and the real answer is still coming ("js-saved-copy" / "js-fresh").
 export function WakingBar() {
   const [waking, setWaking] = useState(false);
@@ -31,7 +32,8 @@ export function WakingBar() {
   if (!waking) return null;
   return (
     <div className="waking" role="status">
-      ⏳ Waking up the free server… the first visit can take about a minute. The page fills in by itself.
+      <span className="spinner-border spinner-border-sm" aria-hidden="true" />
+      <span>Waking up the free server… this can take up to a minute the first time.</span>
     </div>
   );
 }

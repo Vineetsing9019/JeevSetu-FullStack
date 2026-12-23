@@ -6,6 +6,10 @@ import 'leaflet/dist/leaflet.css';
 import './app.css';
 import { AuthProvider } from './auth';
 import App from './App';
+import { wakeServer } from './api';
+
+// start waking the free server at once, while the first screen loads
+wakeServer();
 
 // "/" on your PC, "/JeevSetu-FullStack" on GitHub Pages
 const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';

@@ -464,7 +464,7 @@ textarea.input { min-height: 0; resize: none; line-height: 1.45; }
 /* ================= added for the real app ================= */
 
 /* yellow bar while the free server wakes up */
-.waking { flex-shrink: 0; padding: 8px 14px; background: #FEF3C7; color: #78350F; font-size: 13px; line-height: 1.4; text-align: center; border-bottom: 1px solid #FDE68A; }
+.waking { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; background: #FEF3C7; color: #78350F; font-size: 13px; line-height: 1.4; text-align: center; border-bottom: 1px solid #FDE68A; }
 
 /* bottom tab badge (SOS near me) and the bell on Home */
 .tab-icon { position: relative; display: inline-flex; }

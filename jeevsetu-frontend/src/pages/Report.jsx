@@ -317,7 +317,7 @@ export default function Report() {
         {(step === 1 || step === 2) && <Button block onClick={next}>Next</Button>}
         {step === 3 && (
           <Button variant="sos" block busy={isSubmitting} onClick={async () => { if (await trigger(STEP_FIELDS[3])) handleSubmit(send)(); }}>
-            🆘 Send SOS
+            {isSubmitting ? 'Sending SOS…' : '🆘 Send SOS'}
           </Button>
         )}
       </Foot>
