@@ -15,6 +15,17 @@ import { Icon, Pick, Sheet } from './ui';
 export function WakingBar() {
   const [waking, setWaking] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [offline, setOffline] = useState(navigator.onLine === false);
+  useEffect(() => {
+    const goOffline = () => setOffline(true);
+    const goOnline = () => setOffline(false);
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+    return () => {
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
+    };
+  }, []);
   useEffect(() => {
     const onWake = (e) => setWaking(e.detail);
     const onSaved = () => setSaved(true);
@@ -28,6 +39,7 @@ export function WakingBar() {
       window.removeEventListener('js-fresh', onFresh);
     };
   }, []);
+  if (offline) return <div className="saved-copy" role="status">You are offline. Showing saved information.</div>;
   if (!waking && saved) return <div className="saved-copy" role="status">Showing a saved copy, updating…</div>;
   if (!waking) return null;
   return (

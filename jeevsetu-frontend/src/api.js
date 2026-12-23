@@ -33,6 +33,7 @@ export async function api(path, options = {}) {
   // a logged-in user always gets the real answer (their own distances, "I reported this as fake" ...)
   const loggedIn = !!localStorage.getItem('token');
   if (!options.method && !loggedIn && isPublicRead(path)) return readFast(path, options);
+  if (!options.method && loggedIn && SAME_FOR_ALL.test(path)) return readWithBackup(path, options);
   return callApi(path, options);
 }
 
@@ -45,6 +46,28 @@ export async function api(path, options = {}) {
 const PUBLIC_READ = /^\/(cases(\/counts|\/\d+)?|clinics(\/\d+)?|helplines|stats)(\?.*)?$/;
 function isPublicRead(path) {
   return PUBLIC_READ.test(path);
+}
+
+// Vet clinics and helplines are the same for everybody, and they are what a person needs most with
+// no signal. So for a logged-in user too, the last answer is saved, and when there is no internet
+// (a network error, not a real answer from the server) that saved copy is shown.
+const SAME_FOR_ALL = /^\/(clinics(\/\d+)?|helplines)(\?.*)?$/;
+async function readWithBackup(path, options) {
+  try {
+    const data = await callApi(path, options);
+    try {
+      localStorage.setItem('js-cache:' + path, JSON.stringify(data));
+    } catch {
+      // browser storage is full: just skip saving
+    }
+    return data;
+  } catch (e) {
+    if (e.status) throw e; // a real answer from the server (404, 429 ...): show it
+    const copy = await savedCopy(path);
+    if (copy === undefined) throw e;
+    window.dispatchEvent(new CustomEvent('js-saved-copy'));
+    return copy;
+  }
 }
 
 let snapshot = null;
@@ -197,11 +220,14 @@ async function fetchWithWakeUp(url, options) {
   const slowTimer = setTimeout(markSlow, SLOW_MS);
   try {
     while (true) {
+      // no internet at all: say so at once instead of "waking the server" for 3 minutes
+      if (navigator.onLine === false) throw new Error('You are offline. Please check your internet and try again.');
       try {
         const r = await fetchOnce(url, options);
         if (isGet && [502, 503, 504].includes(r.status) && Date.now() - start < 180000) throw new Error('waking');
         return r;
       } catch {
+        if (navigator.onLine === false) throw new Error('You are offline. Please check your internet and try again.');
         const canTryAgain = isGet ? Date.now() - start < 180000 : triesLeft-- > 0;
         if (!canTryAgain) throw new Error('Cannot reach the server. Please check your internet and try again.');
         markSlow();
