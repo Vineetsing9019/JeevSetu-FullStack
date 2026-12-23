@@ -10,7 +10,7 @@ main button per screen, extras behind ⋯, a bottom tab bar. On a laptop it show
 | Routing | React Router 7 (`BrowserRouter`, routes in `App.jsx`) |
 | Forms | React Hook Form, rules in `src/rules.js` (the same as the back end's `Forms.java`) |
 | Maps | Leaflet + react-leaflet with free OpenStreetMap tiles |
-| Styling | Bootstrap 5 + `src/app.css` |
+| Styling | Plain CSS: `src/base.css` + `src/app.css` (no UI framework) |
 | Port | **5176** |
 
 ## Run
@@ -43,7 +43,7 @@ src/
 ├── camera.jsx      camera view for the photo
 ├── photo.js        makes photos smaller before upload
 ├── geo.js, meta.js distances, demo places, animal / problem / first-aid text
-├── components/     CodeBoxes (6-digit code), ConfirmModal, Protected
+├── components/     CodeBoxes (6-digit code), ConfirmModal, Protected, ErrorBoundary, GuestLinks
 └── pages/          Welcome, Login, Register, Verify, Forgot, Reset, Home, Report, Sent, CaseDetails,
                     Mine, Nearby, Notifications, Profile, EditProfile, ChangePassword, Clinics,
                     ClinicDetails, Help, QuickCheck, Helplines, NotFound

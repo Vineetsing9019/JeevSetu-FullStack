@@ -1,6 +1,6 @@
 # JeevSetu API contract (v1, final)
 
-Both builders follow this file exactly. If something here is wrong, change this file first, then the code.
+The front end and the back end both follow this file exactly. If something here is wrong, change this file first, then the code.
 
 - Base URL: `http://localhost:8086` (dev). Every path starts with `/api`.
 - JSON in and out (`Content-Type: application/json`), except the two multipart endpoints and `GET /api/photos/{id}`.
@@ -321,7 +321,7 @@ The backend follows every endpoint above. These are the small points the contrac
 5. **Photos**: the type is checked from the **file's first bytes** (JPEG/PNG/WEBP), not from its name, and is stored that way. A renamed .gif is still 400.
 6. **Email**: if Gmail fails to send a code, the answer is 500 `"Could not send the email. Please try again in a minute."`. Demo accounts (`demoAccount=true`) never get emails, and their codes are only printed in the server console (or returned as `devCode` in demo mode). Login of an unverified user within 60 s of the last code does not send a new one; in demo mode `devCode` is the latest code that still works.
 7. **resend-code** with `VERIFY_EMAIL` for an already verified account: 200 `"We sent a new code."` and nothing is sent. **reset-password** also marks an unverified account as verified (the code proved the email).
-8. **Labels used in `title`** (from the preview): BLEEDING "Bleeding", ACCIDENT "Hit by vehicle", UNCONSCIOUS "Not moving", CANT_WALK "Can't walk", TRAPPED "Stuck / trapped", SICK "Sick / vomiting", SKIN "Ticks / skin", WEAK "Weak / hungry". Example: `"Dog · Hit by vehicle"`.
+8. **Labels used in `title`** (from my first design mock-up): BLEEDING "Bleeding", ACCIDENT "Hit by vehicle", UNCONSCIOUS "Not moving", CANT_WALK "Can't walk", TRAPPED "Stuck / trapped", SICK "Sick / vomiting", SKIN "Ticks / skin", WEAK "Weak / hungry". Example: `"Dog · Hit by vehicle"`.
 9. **wild**: MONKEY, or an OTHER name with a whole word from: snake, cobra, python, viper, peacock, peahen, owl, deer, fox, jackal, leopard, tiger, bear, wolf, hyena, crocodile, boar, elephant, eagle, vulture, hawk, porcupine, mongoose, lizard, civet, langur (a plural with "s" counts too).
 10. **Lists**: `/api/cases/helping` leaves out removed SOS. Admin users `reports` = every SOS they sent (removed ones too), `helped` = SOS where they are the helper now (`/release` clears the helper). `/api/helplines` puts "All India" first, then the city's numbers.
 11. **Times** are whole seconds (`"2026-12-14T10:30:00"`), India time.

@@ -2,7 +2,7 @@
 
 JeevSetu ("life bridge"): a traveller sees a hurt or sick animal, cannot stay, takes a photo and sends an SOS with the live location. People nearby see it sorted by urgency and distance, tap "I'm going", post updates, take it to a vet and mark it Safe. Free only: Leaflet + OpenStreetMap, browser GPS, Haversine in Java, Nominatim for address search, Gmail SMTP for codes.
 
-The API contract is in [API.md](API.md). Both builders follow it exactly.
+The API contract is in [API.md](API.md). The front end and the back end both follow it exactly.
 
 Stack: `jeevsetu-backend` Spring Boot 4.0.8, Java 17, MySQL `jeevsetu_db`, port 8086. `jeevsetu-frontend` React 19 + Vite + plain CSS + react-hook-form + react-router 7 + leaflet/react-leaflet, port 5176. Design = the approved preview `D:\jeevsetu-preview` (v0.2), with every vet/doctor piece dropped.
 
@@ -26,7 +26,7 @@ Stack: `jeevsetu-backend` Spring Boot 4.0.8, Java 17, MySQL `jeevsetu_db`, port 
 
 ## 2. v1 features
 
-From the approved preview:
+From my first design mock-up:
 1. Welcome, Login (demo buttons: "Vineet (admin)" and "Amit (user)"), Register, email OTP verify, forgot / reset password.
 2. Home with location header + one big "Report an animal" SOS button, "My active SOS" track cards, "Need help near you" (top 5 OPEN, not mine, within radius).
 3. Report in 4 steps: photo → animal → problem + urgency + note → place (map pin, live GPS, address search, landmark) → "SOS sent!".

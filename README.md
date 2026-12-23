@@ -28,13 +28,16 @@ is worked out in Java (Haversine formula). No paid API and no payments.
 | User | amit@gmail.com | Amit@123 |
 
 Notes about the online demo:
-- It runs on free hosting. The first visit after a quiet time takes **about 1 minute** while the server wakes up
-  (a yellow bar says so, and the page fills in by itself).
+- It runs on free hosting. The first visit after a quiet time can take **1 to 2 minutes** while the server wakes up
+  (a yellow bar says so, the app keeps trying for 3 minutes, and the page fills in by itself).
 - The free host blocks email, so in the online demo the **6-digit code is shown on the screen** when you register.
   On your own PC with a Gmail set up, the code goes to the real inbox.
-- On the online demo the password of the sample accounts cannot be reset or changed (everybody knows it),
-  so nobody can lock the admin out. Accounts you register there work normally.
-- The online demo uses an in-memory database with the same sample data. It resets whenever the server restarts.
+- On the online demo the password of the sample accounts cannot be changed (everybody knows it), so nobody can
+  lock the admin out. **Password reset is off for every account there**, because the demo cannot send emails and
+  a reset code must never be shown on screen. Everything else works for accounts you register there.
+- The online demo uses an in-memory database with the same sample data. It resets whenever the server restarts
+  and **every night at 3:30 am**. Photos there can be up to 2 MB (5 MB on your own PC).
+- More in [Limits of the free demo](#limits-of-the-free-demo).
 - How it is hosted: the React site is on **GitHub Pages** (built by `.github/workflows/pages.yml`), and the
   Spring Boot API runs on **Render** (`render.yaml`, `jeevsetu-backend/Dockerfile`, profile `demo`).
 
@@ -51,15 +54,18 @@ Notes about the online demo:
 6. [How to run](#how-to-run)
 7. [Demo logins](#demo-logins)
 8. [Real email OTP (Gmail)](#real-email-otp-gmail)
-9. [Database tables](#database-tables)
+9. [Database tables](#database-tables) (with an ER diagram)
 10. [Pages and routes (26)](#pages-and-routes-26)
 11. [REST API](#rest-api)
 12. [Validation](#validation)
 13. [Business rules](#business-rules)
-14. [Security](#security)
-15. [Tests](#tests)
-16. [What I learned](#what-i-learned)
-17. [Author](#author)
+14. [More than CRUD](#more-than-crud)
+15. [Security](#security)
+16. [Tests](#tests)
+17. [Limits of the free demo](#limits-of-the-free-demo)
+18. [How I built this](#how-i-built-this)
+19. [What I learned](#what-i-learned)
+20. [Author](#author)
 
 ---
 
@@ -111,11 +117,12 @@ red = emergency / needs help, amber = someone is going, blue = at the vet, green
 |---|---|
 | Front end | React 19, Vite, React Router 7, React Hook Form, plain CSS (own design, no UI framework), Leaflet + react-leaflet (OpenStreetMap) |
 | Back end | Java 17, Spring Boot 4, Spring Web MVC, Spring Data JPA (Hibernate) |
-| Security | Spring Security, JWT (jjwt), BCrypt password hashing |
+| Security | Spring Security, JWT (jjwt), BCrypt password hashing, Bucket4j rate limiting (per IP) |
+| Background jobs | Spring `@Scheduled`: frees an SOS when the helper does not reach, closes old ones, puts the demo data back at night |
 | Validation | Jakarta Bean Validation (`@NotBlank`, `@Pattern`, `@Size` ...) |
 | Email | Spring Mail with Gmail SMTP (6-digit codes) |
 | Database | MySQL 8 (photos are stored inside MySQL as LONGBLOB) |
-| Online demo | GitHub Pages (React) + Render (Spring Boot, H2 in-memory, MySQL mode) |
+| Online demo | GitHub Pages (React, installable PWA that opens offline) + Render (Spring Boot, H2 in-memory, MySQL mode) |
 | API docs | springdoc-openapi: OpenAPI 3.1 + Swagger UI, JWT "Authorize" button |
 | Tests | JUnit 5, Mockito, AssertJ, Spring MockMvc (+ a Postman collection) |
 | CI and DevOps | GitHub Actions (build + tests + Docker), Docker Compose (MySQL + API + site) |
@@ -273,6 +280,8 @@ Open **http://localhost:5176** in the browser (on a phone in the same Wi-Fi: `ht
 | `app.seed-demo-data` | `application.properties` (env `SEED_DEMO_DATA`) | `true`. Set `false` for a real launch, so no sample accounts with known passwords are made |
 | `app.otp.print-code` | `application.properties` | `true` on your PC: without Gmail the code is printed in the console. Always `false` on the online demo |
 | `app.demo.show-code` | `application-demo.properties` | `true` only on the online demo (the code is shown on screen) |
+| `app.rate-limit.enabled` | `application.properties` | `true`. The per-IP request limits (see [More than CRUD](#more-than-crud)); the tests turn it off where they need many calls |
+| `app.mail.enabled` | `application.properties` | `true`. The tests set `false`, so a test run never sends a real email |
 
 ---
 
@@ -321,15 +330,78 @@ Created automatically by JPA (`ddl-auto=update`):
 | `case_flags` | "reported as fake" (one per person per SOS) |
 | `clinics` | vet clinics: type, area, address, phone, lat/lng, open 24x7 |
 | `helplines` | helpline numbers by city ("All India" for everyone) |
-| `photos` | the photo bytes (LONGBLOB, max 5 MB) |
+| `photos` | the photo bytes (LONGBLOB, max 5 MB; 2 MB on the online demo) |
 | `notifications` | messages shown under the bell |
 | `otp_codes` | email, 6-digit code, purpose, expiry time, wrong tries |
+
+```mermaid
+erDiagram
+    USERS ||--o{ RESCUE_CASES : "reports (reporter_id)"
+    USERS ||--o{ RESCUE_CASES : "helps (helper_id)"
+    CLINICS ||--o{ RESCUE_CASES : "taken to (clinic_id)"
+    RESCUE_CASES ||--o{ CASE_UPDATES : "timeline (case_id)"
+    RESCUE_CASES ||--o{ CASE_FLAGS : "reported as fake (case_id)"
+    USERS ||--o{ CASE_UPDATES : "writes (user_id)"
+    USERS ||--o{ CASE_FLAGS : "flags (user_id)"
+    USERS ||--o{ NOTIFICATIONS : "gets (user_id)"
+    PHOTOS ||--o| RESCUE_CASES : "photo_id"
+    PHOTOS ||--o| CASE_UPDATES : "photo_id"
+    USERS {
+        bigint id PK
+        string email UK
+        string password "BCrypt hash"
+        string role "USER or ADMIN"
+        double latitude
+        double longitude
+    }
+    RESCUE_CASES {
+        bigint id PK
+        bigint reporter_id FK
+        bigint helper_id FK "null until someone goes"
+        bigint clinic_id FK "null until at the vet"
+        bigint photo_id "plain id, no JPA link"
+        string status "OPEN GOING AT_VET SAFE CLOSED"
+        double latitude
+        double longitude
+        bigint version "optimistic lock"
+    }
+    CASE_UPDATES {
+        bigint id PK
+        bigint case_id FK
+        bigint user_id FK
+        string type "UPDATE or STATUS"
+        bigint photo_id
+    }
+    CASE_FLAGS {
+        bigint id PK
+        bigint case_id FK "unique with user_id"
+        bigint user_id FK
+    }
+    CLINICS {
+        bigint id PK
+        string type "GOVT PRIVATE NGO GAUSHALA"
+        double latitude
+        double longitude
+    }
+    PHOTOS {
+        bigint id PK
+        longblob data
+    }
+    NOTIFICATIONS {
+        bigint id PK
+        bigint user_id FK
+    }
+```
+
+`helplines` and `otp_codes` stand alone (no foreign keys), so they are only in the table above.
 
 Relations: a **User** reports many **SOS** and helps many **SOS**; an **SOS** has many **updates** and **flags** and
 may be taken to one **Clinic**. Indexes: `rescue_cases (removed, status)`, `(latitude, longitude)`,
 `users (latitude, longitude)`, `otp_codes (email, purpose)`.
 
-SOS status: `OPEN → GOING → AT_VET → SAFE`, or `OPEN → CLOSED`. `GOING → OPEN` again if the helper can't go.
+SOS status: `OPEN → GOING → AT_VET → SAFE`, or `OPEN → CLOSED`. `GOING → OPEN` again if the helper can't go, or
+by itself when the helper does not reach in 60 minutes. An SOS that stays open with no change for 7 days is closed
+by the server with the reason `EXPIRED`.
 
 ---
 
@@ -395,9 +467,11 @@ The last folder uses up the login limit on purpose, so wait a minute before runn
 
 <img src="docs/screenshots/swagger-ui.png" alt="Swagger UI of the JeevSetu API" width="800">
 
-Errors always come back as `{ "message": "..." }` with the right status: 400 (form), 401 (log in again),
-403 (not allowed), 404, 409 (wrong step, or two people changed the same SOS at once), 413 (photo too big),
-429 (wait a minute / too many tries).
+Errors come back as problem JSON (RFC 9457, `Content-Type: application/problem+json`) with `title`, `status`, `detail`
+and `message`; the text to show the user is in `message` (the same as `detail`):
+`{ "title": "Conflict", "status": 409, "detail": "Priya is already going to help. Thank you!", "message": "Priya is already going to help. Thank you!" }`.
+Status codes: 400 (form), 401 (log in again), 403 (not allowed), 404, 409 (wrong step, or two people changed the same
+SOS at once), 413 (photo too big), 429 (too many requests or tries, with a `Retry-After` header).
 
 ---
 
@@ -427,7 +501,7 @@ Both sides use the same patterns and the same words.
 | Fake-report reason | up to 200 characters (optional) | |
 | Remove reason (admin) | 3 to 200 characters | Write a reason (3-200 characters). |
 | Clinic form (admin) | name 3-80, area 2-40, address 5-200, city, phone | |
-| Photo | JPG, PNG or WEBP (checked by the first bytes of the file), max 5 MB | Photo must be a JPG, PNG or WEBP image. |
+| Photo | JPG, PNG or WEBP (checked by the first bytes of the file), max 5 MB (2 MB on the online demo) | Photo must be a JPG, PNG or WEBP image. |
 
 Login always says **"Wrong email or password."**, for a wrong password and for an unknown email.
 
@@ -445,6 +519,27 @@ Login always says **"Wrong email or password."**, for a wrong password and for a
 - Remove is a soft hide with a reason; the reporter is told. A removed or restored SOS counts as checked
   and does not go back to the "Reported as fake" list.
 - OTP: 6 digits, valid for **10 minutes**, a new code only after **60 seconds**, at most **5 wrong tries**.
+- A helper who does not tap "I've reached" within **60 minutes** is released and the SOS is open again; both people are told.
+- An SOS that is still open with no change for **7 days** is closed by the server (`EXPIRED`).
+- While a rescue is on (Going or At the vet), the reporter and the helper see **each other's name and phone**.
+  Nobody else sees a phone number, and it disappears again when the rescue ends.
+
+---
+
+## More than CRUD
+
+The parts of this project that go beyond saving and listing rows, and where each one lives:
+
+| What | How | Where |
+|---|---|---|
+| Rate limiting | Bucket4j token buckets per IP: login 10 a minute, sign-up and code requests 5 per 10 minutes, new SOS 5 per 10 minutes, everything else 120 a minute. Over the limit: 429 with `Retry-After` | `config/RateLimitFilter.java` |
+| Scheduled jobs | Every 5 minutes: release a helper who did not reach in 60 minutes, close an SOS untouched for 7 days. Every night: put the demo data back | `services/CaseTimeoutJob.java`, `DemoData.java` |
+| First helper wins | `@Version` on the SOS row (optimistic locking). Two taps at the same moment: one succeeds, the other gets a clear 409 | `models/RescueCase.java`, `GlobalExceptionHandler.handleSameTime` |
+| Contact card | The reporter and the helper see each other's phone only while the rescue is on | `services/CaseMapper.contact` |
+| One error format | Every error is an RFC 9457 `ProblemDetail`, made in one place | `config/GlobalExceptionHandler.java` |
+| Near me | A bounding-box query on an index first, then the exact Haversine distance in Java | `services/GeoUtil.java`, `CaseService.loadNear` |
+| Works offline | Installable PWA: the app shell and the help pages open without a network, and the last lists are kept | `jeevsetu-frontend/public/sw.js`, `src/pwa.js`, `src/api.js` |
+| Demo safety | On the public demo nobody can lock out, change or see private details of other people's accounts, and the sample data comes back every night | `DemoData.java`, `AuthService.stopResetOnDemo`, `DemoSafetyTest` |
 
 ---
 
@@ -475,20 +570,58 @@ Login always says **"Wrong email or password."**, for a wrong password and for a
 **Back end (runs on every push in [GitHub Actions](https://github.com/Vineetsing9019/JeevSetu-FullStack/actions/workflows/ci.yml)):**
 `cd jeevsetu-backend && ./mvnw test`
 
-| Test class | Kind | What it checks |
+| Test class | Tests | What it checks |
 |---|---|---|
-| `GeoUtilTest` | JUnit 5 unit test | Haversine distance (known values, both directions), the nearby search box, rounding, unknown places |
-| `CaseServiceTest` | Mockito unit test | SOS steps help, reached, release and close: the right status change, 403 for the wrong person, 409 for the wrong step or a removed SOS, 404 |
-| `ApiSecurityTest` | Spring Boot + MockMvc | Public reads, 401 without a token, 403 on admin pages for a user, login errors, the help flow over HTTP, 400 messages without stack traces |
+| `CaseServiceTest` | 15 | SOS steps help, reached, release and close: the right status change, 403 for the wrong person, 409 for the wrong step or a removed SOS, 404 |
+| `ApiSecurityTest` | 8 | Public reads, 401 without a token, 403 on admin pages for a user, login errors, the help flow over HTTP, 400 messages without stack traces |
+| `GeoUtilTest` | 8 | Haversine distance (known values, both directions), the nearby search box, rounding, unknown places |
+| `DemoSafetyTest` | 7 | Online demo rules: password reset is off, the sample admin can never be locked out, the admin sees masked details of visitors, sample data is protected, the auto-release job, the nightly reset |
+| `AuthFlowTest` | 6 | Sign-up with the code, expired and wrong codes, the 5-wrong-passwords lock (never for sample accounts on the demo), who sees the contact card over HTTP |
+| `NormalModeTest` | 3 | Real-email mode (demo switch off): no code is shown on screen for sign-up or forgot password, and the admin sees full details |
+| `RateLimitTest` | 3 | The per-IP limits for login, code requests and reads: 429 after too many requests |
+| `CaseMapperContactTest` | 3 | The contact card: reporter and helper see each other's phone only while the rescue is on, nobody else does |
+| `CaseTimeoutJobTest` | 3 | The scheduled job: a helper who does not reach in 60 minutes is released, an SOS with no change for 7 days is closed (EXPIRED) |
+| `PhotoServiceTest` | 3 | The demo photo rules: the 2 MB limit, only the newest 150 visitor photos are kept, nothing is deleted under the limit |
 
+**59 tests in 10 classes** (JUnit 5, Mockito and Spring MockMvc on an in-memory H2 database, so no MySQL is needed).
 The CI workflow also builds the React site and runs `docker compose build` + `up` to check the whole stack starts.
 
-**Front end (end-to-end):** a Playwright script clicks through the whole app like a real user, at **laptop 1280 px** and **phone 390 px with touch**:
-sign-up with the code, wrong logins, the 4-step report with a real photo, a second user helping the SOS to Safe,
-notifications, clinics, profile, change and reset password, a guest opening a shared link, and every admin screen.
-On every screen it also checks: no sideways scrolling, at most one main button, tap targets big enough,
-no text under 12.5 px, and no console or API errors.
-Last run (14 Dec 2026): **780 checks, 780 passed, 0 failed**.
+**API (Postman):** [48 requests with 50 checks](docs/postman/), run with the Postman CLI against the local API or the online demo.
+
+**Front end:** there is no automated front-end test suite in this repo. I check every screen by hand at phone size
+(390 px, touch) and at laptop size (1280 px) before a release: sign-up with the code, the 4-step report with a photo,
+a second user helping the SOS to Safe, notifications, clinics, profile, a guest opening a shared link and every admin screen.
+
+---
+
+## Limits of the free demo
+
+The online demo costs nothing to run, so it has honest limits:
+
+- **It sleeps.** The API runs on Render's free plan (512 MB memory, a small share of a CPU). After 15 minutes with
+  no visitors it goes to sleep, and the next visit waits 1 to 2 minutes while it wakes up. The React site is on
+  GitHub Pages and opens at once; it shows the last saved lists while the API wakes.
+- **750 free hours a month** for the whole Render account, so the API is not kept awake on purpose.
+  The app polls only while its tab is visible, so a forgotten background tab does not keep the server up.
+- **The data is not kept.** The demo uses an in-memory H2 database (MySQL mode) with sample data. It comes back
+  to the sample data on every restart and every night at 3:30 am.
+- **No emails.** The free host blocks SMTP, so the sign-up code is shown on screen and password reset is off.
+- **Smaller photos:** up to 2 MB each, and only the newest 150 visitor photos are kept (sample photos always stay).
+
+A real launch needs MySQL (the default profile already uses it) and an always-on server with a mail account.
+
+---
+
+## How I built this
+
+I built JeevSetu with **AI assistance** (Claude), and the commit history shows it. I do not hide that.
+
+- **Mine:** the idea (help for hurt animals on the road), which features to build, the simple phone-first look with one
+  main button per screen, the rule that everything must be free, and trying the app on my own phone and laptop.
+- **With AI:** most of the code and the documents were written with Claude, step by step, from my instructions.
+  The API contract in [docs/API.md](docs/API.md) was written first, and the front end and back end both follow it.
+- **Learning from it:** [docs/VIVA.md](docs/VIVA.md) is my study sheet: the questions I expect about this project,
+  short answers, and the exact file and method to open for each one.
 
 ---
 
@@ -501,6 +634,8 @@ Last run (14 Dec 2026): **780 checks, 780 passed, 0 failed**.
 - Distance on a map with the Haversine formula, and a "bounding box" query so only nearby rows are read
 - React Router, Context API, React Hook Form, Leaflet maps, browser geolocation and the camera
 - A phone-first UI: one main button per screen, bottom sheets, a tab bar, big tap targets
+- Rate limiting with token buckets, background jobs with `@Scheduled`, and one error format (`ProblemDetail`)
+- What free hosting really means: cold starts, memory limits, and a demo that must stay safe for the next visitor
 
 ---
 
