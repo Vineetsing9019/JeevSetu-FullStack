@@ -1,4 +1,7 @@
-// Forgot password: POST /api/auth/forgot-password sends a code, then the Reset screen opens.
+// Forgot password: POST /api/auth/forgot-password sends a code by email, then the Reset screen opens.
+// On the free public demo the server cannot send emails, so it says reset is off (403 with a message):
+// then we show that message calmly with "Try as User" and "Create account" instead of a red error.
+// The code is never shown on screen (the server does not send it back), so nobody can take over an account.
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
@@ -10,17 +13,34 @@ export default function Forgot() {
   useTitle('Forgot password');
   const nav = useNavigate();
   const [error, setError] = useState('');
+  const [demoNote, setDemoNote] = useState(''); // "password reset is off on the demo"
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm();
 
   async function send(form) {
     setError('');
+    setDemoNote('');
     try {
       const data = await api('/auth/forgot-password', { method: 'POST', body: { email: form.email } });
       // same message whether or not the email has an account (so nobody can find out who has one)
-      nav('/reset', { state: { email: form.email, devCode: data.devCode, notice: data.message } });
+      nav('/reset', { state: { email: form.email, notice: data?.message } });
     } catch (e) {
-      setError(e.message);
+      if (e.status === 403) setDemoNote(e.message);
+      else setError(e.message);
     }
+  }
+
+  if (demoNote) {
+    return (
+      <Screen>
+        <AppBar title="" />
+        <Body className="pad">
+          <h1 className="page-title">Reset is off on the demo</h1>
+          <p className="notice-line" role="status">{demoNote}</p>
+          <Button block onClick={() => nav('/login')}>Try as User</Button>
+          <p className="center-note"><Link to="/register">Create an account</Link></p>
+        </Body>
+      </Screen>
+    );
   }
 
   return (
@@ -34,7 +54,7 @@ export default function Forgot() {
             <input className="input" type="email" autoComplete="email" placeholder="you@gmail.com" {...register('email', EMAIL)} />
           </Field>
           {error && <p className="form-error" role="alert">{error}</p>}
-          <Button type="submit" block busy={isSubmitting}>Send code</Button>
+          <Button type="submit" block busy={isSubmitting}>{isSubmitting ? 'Sending…' : 'Send code'}</Button>
         </form>
         <p className="center-note"><Link to="/login">Back to log in</Link></p>
       </Body>
