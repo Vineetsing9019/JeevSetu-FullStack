@@ -38,6 +38,15 @@ jobs:
         env:
           VITE_BASE: /JeevSetu-FullStack/
           VITE_API_URL: ${{ vars.API_URL || 'https://jeevsetu-demo-api.onrender.com' }}
+      # GitHub Pages has no "send every address to index.html" setting. So the public pages get a real
+      # file each (help.html answers /help with 200: good for Google, WhatsApp previews and first visits),
+      # and every other address (/case/12, /mine ...) still opens through 404.html.
+      - name: Real pages for the public addresses
+        run: |
+          for route in welcome login register forgot help help/check helplines clinics; do
+            mkdir -p "dist/$(dirname "$route")"
+            cp dist/index.html "dist/$route.html"
+          done
       - run: cp dist/index.html dist/404.html
       - uses: actions/upload-pages-artifact@v3
         with:

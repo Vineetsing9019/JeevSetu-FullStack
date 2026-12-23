@@ -10,7 +10,25 @@
     <meta name="description" content="JeevSetu: saw a hurt animal? Send an SOS with a photo and your location. People nearby come to help." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <!-- The Inter font loads without holding up the first paint: the page shows at once in the phone's own
+         font (system-ui, set in base.css) and switches when Inter arrives (display=swap). -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" /></noscript>
+    <!-- What WhatsApp, LinkedIn and others show when the link is shared (they need full addresses) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="JeevSetu" />
+    <meta property="og:title" content="JeevSetu · Animal SOS" />
+    <meta property="og:description" content="Saw a hurt animal? Send an SOS with a photo and your location. People nearby come to help." />
+    <meta property="og:url" content="https://vineetsing9019.github.io/JeevSetu-FullStack/" />
+    <meta property="og:image" content="https://vineetsing9019.github.io/JeevSetu-FullStack/icons/maskable-512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="JeevSetu paw logo" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="JeevSetu · Animal SOS" />
+    <meta name="twitter:description" content="Saw a hurt animal? Send an SOS with a photo and your location. People nearby come to help." />
+    <meta name="twitter:image" content="https://vineetsing9019.github.io/JeevSetu-FullStack/icons/maskable-512.png" />
     <title>JeevSetu · Animal SOS</title>
   </head>
   <body>
