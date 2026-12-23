@@ -344,6 +344,9 @@ public class CaseService {
     public CaseDto help(Long id, User me) {
         RescueCase c = loadActive(id);
         if (c.getStatus() != CaseStatus.OPEN || c.getHelper() != null) {
+            if (isHelper(c, me)) {
+                throw conflict("You are already helping this SOS.");     // e.g. pressed twice on two phones
+            }
             throw conflict(stateMessage(c));
         }
         if (isReporter(c, me)) {
@@ -570,17 +573,21 @@ public class CaseService {
         updateRepository.save(new CaseUpdate(c, user, text, UpdateType.STATUS));
     }
 
-    // a plain reason why an action is not allowed right now
-    private String stateMessage(RescueCase c) {
+    // a plain reason why an action is not allowed right now, with the helper's first name when there is one
+    // ("Amit is already going to help. Thank you!")
+    String stateMessage(RescueCase c) {
+        String helper = c.getHelper() == null ? null : c.getHelper().getFirstName();
         switch (c.getStatus()) {
             case OPEN:
                 return "Nobody is going to help yet.";
             case GOING:
-                return "Someone is already going to help.";
+                return helper == null ? "Someone is already going to help. Thank you!"
+                        : helper + " is already going to help. Thank you!";
             case AT_VET:
-                return "This SOS is already at the vet.";
+                return helper == null ? "This SOS is already at the vet."
+                        : helper + " already took it to the vet. Thank you!";
             case SAFE:
-                return "This SOS is already safe.";
+                return "This animal is already safe. Thank you!";
             default:
                 return "This SOS is closed.";
         }

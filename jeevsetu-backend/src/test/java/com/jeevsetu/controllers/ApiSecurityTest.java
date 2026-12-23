@@ -121,7 +121,7 @@ class ApiSecurityTest {
 
         mvc.perform(put("/api/cases/{id}/help", id).header("Authorization", karan))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value("Someone is already going to help."));
+                .andExpect(jsonPath("$.message").value("Sneha is already going to help. Thank you!"));
 
         mvc.perform(put("/api/cases/{id}/release", id).header("Authorization", karan))
                 .andExpect(status().isForbidden());

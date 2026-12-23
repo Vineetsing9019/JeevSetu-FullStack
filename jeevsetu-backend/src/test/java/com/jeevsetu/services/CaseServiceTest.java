@@ -131,7 +131,7 @@ class CaseServiceTest {
 
             assertThatThrownBy(() -> caseService.help(42L, stranger))
                     .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT))
-                    .hasMessageContaining("Someone is already going to help.");
+                    .hasMessageContaining("Priya is already going to help. Thank you!");
             assertThat(sos.getHelper()).isSameAs(helper);
         }
 
