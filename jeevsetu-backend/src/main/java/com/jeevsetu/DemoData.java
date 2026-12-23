@@ -127,7 +127,7 @@ public class DemoData implements CommandLineRunner {
         c.setArea(area);
         c.setAddress(address);
         c.setCity(city);
-        c.setPhone(String.format("98XXX-%05d", n));        // made-up number: no Call button
+        c.setPhone(String.format("90000001%02d", n));       // made-up number (9000000101 ...): demo = true, so no Call button
         c.setLatitude(lat);
         c.setLongitude(lng);
         c.setOpen24h(open24h);
@@ -142,12 +142,12 @@ public class DemoData implements CommandLineRunner {
         helpline("Emergency (police, fire, ambulance)", HelplineKind.EMERGENCY, "All India", "112", false);
         helpline("Fire brigade", HelplineKind.FIRE, "All India", "101", false);
         // made-up numbers (shown as "Demo number")
-        helpline("Thane animal helpline", HelplineKind.ANIMAL_HELPLINE, "Thane", "98XXX-00101", true);
-        helpline("Mumbai animal helpline", HelplineKind.ANIMAL_HELPLINE, "Mumbai", "98XXX-00102", true);
-        helpline("Pune animal helpline", HelplineKind.ANIMAL_HELPLINE, "Pune", "98XXX-00103", true);
-        helpline("Nashik animal helpline", HelplineKind.ANIMAL_HELPLINE, "Nashik", "98XXX-00104", true);
-        helpline("Maharashtra forest dept (wild animals)", HelplineKind.FOREST, "All India", "98XXX-00105", true);
-        helpline("Kalyan-Dombivli rescue group", HelplineKind.NGO, "Kalyan", "98XXX-00106", true);
+        helpline("Thane animal helpline", HelplineKind.ANIMAL_HELPLINE, "Thane", "9000000201", true);
+        helpline("Mumbai animal helpline", HelplineKind.ANIMAL_HELPLINE, "Mumbai", "9000000202", true);
+        helpline("Pune animal helpline", HelplineKind.ANIMAL_HELPLINE, "Pune", "9000000203", true);
+        helpline("Nashik animal helpline", HelplineKind.ANIMAL_HELPLINE, "Nashik", "9000000204", true);
+        helpline("Maharashtra forest dept (wild animals)", HelplineKind.FOREST, "All India", "9000000205", true);
+        helpline("Kalyan-Dombivli rescue group", HelplineKind.NGO, "Kalyan", "9000000206", true);
     }
 
     private void helpline(String name, HelplineKind kind, String city, String phone, boolean demo) {

@@ -114,7 +114,7 @@ public class ClinicService {
         c.setLatitude(form.latitude());
         c.setLongitude(form.longitude());
         c.setOpen24h(form.open24h() != null && form.open24h());
-        c.setDemo(false);           // added by the admin, so a real clinic
+        // demo is not changed here: a new clinic is real (demo = false), an edited sample stays a sample
     }
 
     // ---------- helplines ----------
@@ -173,6 +173,6 @@ public class ClinicService {
         h.setKind(CaseService.parse(HelplineKind.class, form.kind()));
         h.setCity(form.city());
         h.setPhone(form.phone());
-        h.setDemo(false);
+        // demo is not changed here: a new helpline is real (demo = false), an edited sample stays a sample
     }
 }

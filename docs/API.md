@@ -106,7 +106,7 @@ No email, phone or address of the reporter or helper is ever public.
 {
   "id": 3, "name": "Thane Animal Care Clinic", "type": "PRIVATE",  // GOVT|PRIVATE|NGO|GAUSHALA
   "area": "Naupada", "address": "Gokhale Road, Naupada", "city": "Thane",
-  "phone": "98XXX-00001", "latitude": 19.19, "longitude": 72.97,
+  "phone": "9000000101", "latitude": 19.19, "longitude": 72.97,
   "open24h": true, "demo": true, "distanceKm": 0.8
 }
 ```

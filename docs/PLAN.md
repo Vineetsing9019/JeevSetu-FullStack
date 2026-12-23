@@ -204,7 +204,7 @@ Totals: OPEN 11 (1 removed, 2 flagged), GOING 5, AT_VET 4, SAFE 5, CLOSED 3. Ani
 
 Every case gets a STATUS "SOS sent". Each GOING / AT_VET / SAFE case gets the matching STATUS lines ("Amit is going to help", "Amit reached the spot", "Taken to <clinic>", "Marked safe") at sensible times, plus 1-2 UPDATE texts, 4 of them with a photo (reuse demo photos), e.g. "Wound covered with a clean cloth, waiting for the auto." Open cases 1, 3, 9 get one UPDATE from a passer-by ("Still here, near the bus stop").
 
-### 5.4 Clinics (15, all `demo=true`, phones 98XXX-000NN)
+### 5.4 Clinics (15, all `demo=true`, phones 90000001NN)
 
 | # | Name | Type | Area, city | lat, lng | 24x7 |
 |---|---|---|---|---|---|
@@ -226,7 +226,7 @@ Every case gets a STATUS "SOS sent". Each GOING / AT_VET / SAFE case gets the ma
 
 ### 5.5 Helplines (8)
 
-Real public numbers (demo=false): Emergency 112 (All India), Fire brigade 101 (All India). Demo rows (demo=true, phone 98XXX-001NN): Thane animal helpline, Mumbai animal helpline, Pune animal helpline, Nashik animal helpline, Maharashtra forest dept (wild animals, demo), Kalyan-Dombivli rescue group. No real NGO names or logos; no partnership claims.
+Real public numbers (demo=false): Emergency 112 (All India), Fire brigade 101 (All India). Demo rows (demo=true, phone 90000002NN): Thane animal helpline, Mumbai animal helpline, Pune animal helpline, Nashik animal helpline, Maharashtra forest dept (wild animals, demo), Kalyan-Dombivli rescue group. No real NGO names or logos; no partnership claims.
 
 ## 6. Validation per form (same rules front and back, messages in API.md section 11)
 
