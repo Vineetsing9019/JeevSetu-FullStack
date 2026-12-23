@@ -570,3 +570,10 @@ small, .small { font-size: max(.875em, 12.5px); }
 .gps-line { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
 .gps-live { color: #15803D; }
 .gps-failed { color: #92400E; font-weight: 500; }
+
+/* SOS details: call or WhatsApp the helper / reporter */
+.contact-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.contact-who { display: flex; flex-direction: column; min-width: 0; }
+.contact-who small { color: var(--ink-3); }
+.contact-who b { font-size: 16px; }
+.contact-btns { display: flex; gap: 8px; }

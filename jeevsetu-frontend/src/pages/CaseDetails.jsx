@@ -64,16 +64,25 @@ export default function CaseDetails() {
   const shut = () => setSheet(null);
 
   // Runs one action (I'm going, I've reached ...). On success: banner, close the sheet, load the SOS again.
+  // retry: a lost connection (the free server waking up) is tried once more by api.js.
   async function act(path, options, title, body) {
     setBusy(true);
     try {
-      await api(path, options);
+      await api(path, { ...options, retry: true });
       shut();
       toast.show(title, 'success', body);
       await load();
       return true;
     } catch (e) {
-      toast.show(e.message, 'danger');
+      // 409 = someone else was quicker (e.g. "Amit is already going to help. Thank you!"),
+      // 404/410 = the SOS is gone. That is news, not a mistake: show the new state and a calm message.
+      if ([404, 409, 410].includes(e.status)) {
+        shut();
+        await load();
+        toast.show(e.message, 'info');
+      } else {
+        toast.show(e.message, 'danger');
+      }
       return false;
     } finally {
       setBusy(false);
@@ -215,6 +224,8 @@ export default function CaseDetails() {
           <p className={`status-line s-${c.status.toLowerCase()}`}>{statusLine}</p>
         </section>
 
+        {c.contact && <ContactCard c={c} />}
+
         {c.status === 'SAFE' && c.safeNote && (
           <section className="box">
             <h3 className="box-title">How it is now</h3>
@@ -302,6 +313,30 @@ export default function CaseDetails() {
       {sheet === 'fake' && <FakeSheet c={c} busy={busy} setBusy={setBusy} onClose={shut} onDone={load} />}
       {sheet === 'remove' && <RemoveSheet c={c} busy={busy} act={act} onClose={shut} />}
     </Screen>
+  );
+}
+
+/* ---------- The reporter and the helper can call or WhatsApp each other ----------
+   The server sends c.contact only to these two people, and only while someone is going or it is at the vet.
+   role "helper" = the reporter is looking at the helper; role "reporter" = the helper is looking at the reporter. */
+function ContactCard({ c }) {
+  const { role, name, phone } = c.contact;
+  // "+91 98765-43210" -> "919876543210": keep the digits, take the last 10, put 91 (India) in front
+  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
+  const text = `Hi ${firstName(name || '')}, this is about the JeevSetu SOS ${c.code} (${caseTitle(c)}).`;
+  return (
+    <section className="box contact-box">
+      <span className="contact-who">
+        <small>{role === 'helper' ? 'Your helper' : 'Reported by'}</small>
+        <b>{name}</b>
+      </span>
+      {digits.length === 10 && (
+        <span className="contact-btns">
+          <LinkButton size="sm" icon="phone" href={`tel:+91${digits}`}>Call</LinkButton>
+          <LinkButton size="sm" icon="chat" href={`https://wa.me/91${digits}?text=${encodeURIComponent(text)}`}>WhatsApp</LinkButton>
+        </span>
+      )}
+    </section>
   );
 }
 
