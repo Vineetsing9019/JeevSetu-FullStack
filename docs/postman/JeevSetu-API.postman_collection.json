@@ -1,81 +1,549 @@
 {
   "info": {
     "name": "JeevSetu API",
-    "description": "Requests for the JeevSetu REST API, with tests. Set baseUrl (default http://localhost:8086). Log in first: the login request saves {{token}} for the requests that need a login. The sample logins work when the API runs with sample data (SEED_DEMO_DATA=true or the demo profile).\n\nRun all: postman collection run docs/postman/JeevSetu-API.postman_collection.json --env-var baseUrl=http://localhost:8086",
+    "description": "Requests for the JeevSetu REST API, with tests (the contract is docs/API.md).\n\nPick an environment: \"JeevSetu local\" (http://localhost:8086) or \"JeevSetu online demo\" (Render). Without one, baseUrl is http://localhost:8086.\nThe sample logins work when the API runs with sample data (SEED_DEMO_DATA=true or the demo profile). Each sample user logs in once and the token is reused, because login allows 10 a minute.\nThe run sends one test SOS as Amit and closes it at the end, so it can be run again and again. The last folder uses up the login limit on purpose: wait a minute before the next run.\n\nRun all (local): postman collection run docs/postman/JeevSetu-API.postman_collection.json -e docs/postman/JeevSetu-local.postman_environment.json\nRun all (online demo, first call can take a minute while the free server wakes up): postman collection run docs/postman/JeevSetu-API.postman_collection.json -e docs/postman/JeevSetu-online-demo.postman_environment.json",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
-  "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8086" },
-    { "key": "token", "value": "" },
-    { "key": "adminToken", "value": "" },
-    { "key": "caseId", "value": "" }
-  ],
   "item": [
     {
       "name": "Public",
       "item": [
         {
           "name": "Health check",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/ping" },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200 and ready', () => {",
-            "  pm.response.to.have.status(200);",
-            "  pm.expect(pm.response.json().ready).to.eql(true);",
-            "});"
-          ] } }]
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/ping",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ping"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 and ready', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().message).to.eql('JeevSetu API is running');",
+                  "  pm.expect(pm.response.json().ready).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Public numbers",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/stats" },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('has the 4 counts', () => {",
-            "  pm.response.to.have.status(200);",
-            "  const s = pm.response.json();",
-            "  ['needHelp', 'beingHelped', 'safe', 'closed'].forEach(k => pm.expect(s[k]).to.be.a('number'));",
-            "});"
-          ] } }]
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "stats"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with every count', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.include.keys('needHelp', 'beingHelped', 'safe', 'closed', 'total', 'users');",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Open SOS near Thane (10 km, nearest first)",
           "request": {
             "method": "GET",
+            "header": [],
             "url": {
               "raw": "{{baseUrl}}/api/cases?status=OPEN&lat=19.186&lng=72.975&radiusKm=10",
-              "host": ["{{baseUrl}}"], "path": ["api", "cases"],
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases"
+              ],
               "query": [
-                { "key": "status", "value": "OPEN" },
-                { "key": "lat", "value": "19.186" },
-                { "key": "lng", "value": "72.975" },
-                { "key": "radiusKm", "value": "10" }
+                {
+                  "key": "status",
+                  "value": "OPEN"
+                },
+                {
+                  "key": "lat",
+                  "value": "19.186"
+                },
+                {
+                  "key": "lng",
+                  "value": "72.975"
+                },
+                {
+                  "key": "radiusKm",
+                  "value": "10"
+                }
               ]
             }
           },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('only OPEN SOS within 10 km, nearest first', () => {",
-            "  pm.response.to.have.status(200);",
-            "  const list = pm.response.json();",
-            "  pm.expect(list).to.be.an('array');",
-            "  list.forEach(c => { pm.expect(c.status).to.eql('OPEN'); pm.expect(c.distanceKm).to.be.at.most(10); });",
-            "  for (let i = 1; i < list.length; i++) pm.expect(list[i].distanceKm).to.be.at.least(list[i - 1].distanceKm);",
-            "});"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('only OPEN SOS within 10 km, emergencies first, then nearest', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const list = pm.response.json();",
+                  "  pm.expect(list).to.be.an('array');",
+                  "  list.forEach(c => { pm.expect(c.status).to.eql('OPEN'); pm.expect(c.distanceKm).to.be.at.most(10); });",
+                  "  for (let i = 1; i < list.length; i++) {",
+                  "    if (list[i].urgency === list[i - 1].urgency) pm.expect(list[i].distanceKm).to.be.at.least(list[i - 1].distanceKm);",
+                  "    else pm.expect(list[i - 1].urgency).to.eql('EMERGENCY');",
+                  "  }",
+                  "});",
+                  "pm.test('a visitor never sees phone numbers or flag counts', () => {",
+                  "  pm.response.json().forEach(c => {",
+                  "    pm.expect(c.contact).to.eql(null);",
+                  "    pm.expect(c.flagCount).to.eql(0);",
+                  "    pm.expect(c.reporter).to.have.all.keys('id', 'name');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Vet clinics",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/clinics" },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200 and a list', () => { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an('array'); });"
-          ] } }]
+          "name": "Counts for the Nearby tabs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/counts?lat=19.186&lng=72.975&radiusKm=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "counts"
+              ],
+              "query": [
+                {
+                  "key": "lat",
+                  "value": "19.186"
+                },
+                {
+                  "key": "lng",
+                  "value": "72.975"
+                },
+                {
+                  "key": "radiusKm",
+                  "value": "50"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with the five counts', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.have.all.keys('open', 'going', 'atVet', 'safe', 'closed');",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "Bad input gives 400 with a message",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/cases?lat=19.1" },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('400 Send both lat and lng.', () => {",
-            "  pm.response.to.have.status(400);",
-            "  pm.expect(pm.response.json().message).to.eql('Send both lat and lng.');",
-            "});"
-          ] } }]
+          "name": "Vet clinics (nearest first)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/clinics?lat=19.186&lng=72.975",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "clinics"
+              ],
+              "query": [
+                {
+                  "key": "lat",
+                  "value": "19.186"
+                },
+                {
+                  "key": "lng",
+                  "value": "72.975"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, nearest first, sample clinics use 9000000101+ phones', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const list = pm.response.json();",
+                  "  pm.expect(list.length).to.be.above(0);",
+                  "  for (let i = 1; i < list.length; i++) pm.expect(list[i].distanceKm).to.be.at.least(list[i - 1].distanceKm);",
+                  "  list.filter(k => k.demo).forEach(k => pm.expect(k.phone).to.match(/^90000001\\d\\d$/));",
+                  "  pm.collectionVariables.set('clinicId', list[0].id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "One clinic",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/clinics/{{clinicId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "clinics",
+                "{{clinicId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with the clinic', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.include.keys('id', 'name', 'type', 'city', 'phone', 'latitude', 'longitude', 'open24h');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Helplines (All India first)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/helplines?city=Thane",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "helplines"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "Thane"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 and 112 is there', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const list = pm.response.json();",
+                  "  pm.expect(list[0].city).to.eql('All India');",
+                  "  pm.expect(list.map(h => h.phone)).to.include('112');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Errors (RFC 9457 problem details)",
+      "item": [
+        {
+          "name": "lat without lng gives 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases?lat=19.1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases"
+              ],
+              "query": [
+                {
+                  "key": "lat",
+                  "value": "19.1"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 as a problem detail', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(400);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Send both lat and lng.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bad status gives 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases?status=FLYING",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "FLYING"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 as a problem detail', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(400);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Choose a valid option.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong id type gives 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/abc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "abc"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 as a problem detail', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(400);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Please check the request.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown SOS gives 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/99999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "99999999"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 as a problem detail', () => {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(404);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"SOS not found.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No token gives 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/my",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "my"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 as a problem detail', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(401);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Please log in again.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bad token gives 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{badToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 as a problem detail', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(401);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Please log in again.\");",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('badToken', 'not.a.token');"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -83,155 +551,1713 @@
       "name": "Auth",
       "item": [
         {
-          "name": "My SOS without a token gives 401",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/cases/my" },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('401', () => pm.response.to.have.status(401));"
-          ] } }]
-        },
-        {
           "name": "Wrong password gives 401",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/auth/login",
-            "body": { "mode": "raw", "raw": "{\n  \"email\": \"neha@gmail.com\",\n  \"password\": \"wrong-password\"\n}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"priya@gmail.com\",\n  \"password\": \"Wrong@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('401 Wrong email or password.', () => {",
-            "  pm.response.to.have.status(401);",
-            "  pm.expect(pm.response.json().message).to.eql('Wrong email or password.');",
-            "});"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 as a problem detail', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(401);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Wrong email or password.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown email gives the same 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nobody.here@gmail.com\",\n  \"password\": \"Wrong@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 as a problem detail', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(401);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Wrong email or password.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Login (sample user Priya)",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/auth/login",
-            "body": { "mode": "raw", "raw": "{\n  \"email\": \"priya@gmail.com\",\n  \"password\": \"Priya@123\"\n}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"priya@gmail.com\",\n  \"password\": \"Priya@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200 with a JWT', () => {",
-            "  pm.response.to.have.status(200);",
-            "  const body = pm.response.json();",
-            "  pm.expect(body.token.split('.')).to.have.lengthOf(3);",
-            "  pm.expect(body.user.role).to.eql('USER');",
-            "  pm.collectionVariables.set('token', body.token);",
-            "});"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with a JWT', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.token.split('.')).to.have.lengthOf(3);",
+                  "  pm.expect(body.user.role).to.eql('USER');",
+                  "  pm.expect(body.user).to.not.have.property('password');",
+                  "  pm.collectionVariables.set('token', body.token);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
-          "name": "My profile",
+          "name": "Login (sample user Amit)",
           "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
-            "url": "{{baseUrl}}/api/me"
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"amit@gmail.com\",\n  \"password\": \"Amit@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('it is Priya', () => {",
-            "  pm.response.to.have.status(200);",
-            "  pm.expect(pm.response.json().email).to.eql('priya@gmail.com');",
-            "});"
-          ] } }]
-        },
-        {
-          "name": "Admin page as a user gives 403",
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
-            "url": "{{baseUrl}}/api/admin/stats"
-          },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('403', () => pm.response.to.have.status(403));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with a JWT', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.token.split('.')).to.have.lengthOf(3);",
+                  "  pm.expect(body.user.role).to.eql('USER');",
+                  "  pm.expect(body.user).to.not.have.property('password');",
+                  "  pm.collectionVariables.set('amitToken', body.token);",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Login (sample admin)",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "url": "{{baseUrl}}/api/auth/login",
-            "body": { "mode": "raw", "raw": "{\n  \"email\": \"vineet@gmail.com\",\n  \"password\": \"Vineet@123\"\n}" }
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"vineet@gmail.com\",\n  \"password\": \"Vineet@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200, role ADMIN', () => {",
-            "  pm.response.to.have.status(200);",
-            "  pm.expect(pm.response.json().user.role).to.eql('ADMIN');",
-            "  pm.collectionVariables.set('adminToken', pm.response.json().token);",
-            "});"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with a JWT', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.token.split('.')).to.have.lengthOf(3);",
+                  "  pm.expect(body.user.role).to.eql('ADMIN');",
+                  "  pm.expect(body.user).to.not.have.property('password');",
+                  "  pm.collectionVariables.set('adminToken', body.token);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My profile",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200, my own details, no password', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const me = pm.response.json();",
+                  "  pm.expect(me.email).to.eql('priya@gmail.com');",
+                  "  pm.expect(me).to.not.have.property('password');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown route gives 404 (401 without a token)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/nothing-here",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "nothing-here"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 as a problem detail', () => {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(404);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Not found.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register with bad data gives 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"A\",\n  \"email\": \"not-an-email\",\n  \"phone\": \"123\",\n  \"city\": \"Thane\",\n  \"password\": \"weak\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 as a problem detail', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(400);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Name must be 2-40 letters.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Forgot password never shows a code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/forgot-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"priya@gmail.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// public demo (no email there): 403. With real email: 200 and the same text for every address.",
+                  "pm.test('403 on the demo or 200 with email, and never a devCode', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 403]);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.not.have.property('devCode');",
+                  "  if (pm.response.code === 403) pm.expect(body.message).to.match(/demo/);",
+                  "  else pm.expect(body.message).to.eql('If this email has an account, we sent a code to it.');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Send an SOS",
+      "item": [
+        {
+          "name": "SOS without a place gives 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{amitToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "animal",
+                  "value": "DOG",
+                  "type": "text"
+                },
+                {
+                  "key": "problem",
+                  "value": "BLEEDING",
+                  "type": "text"
+                },
+                {
+                  "key": "urgency",
+                  "value": "EMERGENCY",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 with a plain message', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().message).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SOS without a token gives 401",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "animal",
+                  "value": "DOG",
+                  "type": "text"
+                },
+                {
+                  "key": "problem",
+                  "value": "BLEEDING",
+                  "type": "text"
+                },
+                {
+                  "key": "urgency",
+                  "value": "EMERGENCY",
+                  "type": "text"
+                },
+                {
+                  "key": "latitude",
+                  "value": "19.186",
+                  "type": "text"
+                },
+                {
+                  "key": "longitude",
+                  "value": "72.975",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 as a problem detail', () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(401);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Please log in again.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Amit sends an SOS (no photo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{amitToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "animal",
+                  "value": "DOG",
+                  "type": "text"
+                },
+                {
+                  "key": "problem",
+                  "value": "CANT_WALK",
+                  "type": "text"
+                },
+                {
+                  "key": "urgency",
+                  "value": "HELP",
+                  "type": "text"
+                },
+                {
+                  "key": "note",
+                  "value": "Postman test SOS, closed at the end of the run",
+                  "type": "text"
+                },
+                {
+                  "key": "address",
+                  "value": "Station Road, Thane West",
+                  "type": "text"
+                },
+                {
+                  "key": "landmark",
+                  "value": "Near platform 1",
+                  "type": "text"
+                },
+                {
+                  "key": "city",
+                  "value": "Thane",
+                  "type": "text"
+                },
+                {
+                  "key": "latitude",
+                  "value": "19.1863",
+                  "type": "text"
+                },
+                {
+                  "key": "longitude",
+                  "value": "72.9762",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 with the new OPEN SOS and how many people were alerted', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.alerted).to.be.a('number');",
+                  "  pm.expect(body.case.status).to.eql('OPEN');",
+                  "  pm.expect(body.case.code).to.eql('JS-' + (1000 + body.case.id));",
+                  "  pm.expect(body.case.title).to.eql('Dog · Can\\'t walk');",
+                  "  pm.expect(body.case.reporter.name).to.eql('Amit Shah');",
+                  "  pm.expect(body.case.contact).to.eql(null);",
+                  "  pm.collectionVariables.set('caseId', body.case.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "It is in \"My SOS\"",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{amitToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/my",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "my"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 and the new SOS is first', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()[0].id).to.eql(Number(pm.collectionVariables.get('caseId')));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SOS details with timeline and near clinics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with case, updates and 3 near clinics', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.updates[0].text).to.eql('SOS sent');",
+                  "  pm.expect(body.updates[0].type).to.eql('STATUS');",
+                  "  pm.expect(body.nearClinics.length).to.be.at.most(3);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Help flow (who sees whose phone number)",
+      "item": [
+        {
+          "name": "The reporter cannot be the helper",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{amitToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/help",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "help"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 as a problem detail', () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(403);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"You reported this SOS, so you can't be the helper.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reached before anyone helps gives 409",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/reached",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "reached"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 as a problem detail', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(409);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Nobody is going to help yet.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Priya: I'm going to help (OPEN -> GOING)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/help",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "help"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('GOING with Priya as helper, and she gets the reporter\\'s phone', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const c = pm.response.json();",
+                  "  pm.expect(c.status).to.eql('GOING');",
+                  "  pm.expect(c.helper.name).to.eql('Priya Patil');",
+                  "  pm.expect(c.contact.role).to.eql('reporter');",
+                  "  pm.expect(c.contact.name).to.eql('Amit Shah');",
+                  "  pm.expect(c.contact.phone).to.match(/^[6-9]\\d{9}$/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The reporter gets the helper's phone",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{amitToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('contact = the helper', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const c = pm.response.json().case;",
+                  "  pm.expect(c.contact.role).to.eql('helper');",
+                  "  pm.expect(c.contact.name).to.eql('Priya Patil');",
+                  "  pm.expect(c.contact.phone).to.match(/^[6-9]\\d{9}$/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A visitor gets no phone number",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('contact is null, people are only id + name', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const c = pm.response.json().case;",
+                  "  pm.expect(c.contact).to.eql(null);",
+                  "  pm.expect(c.reporter).to.have.all.keys('id', 'name');",
+                  "  pm.expect(c.helper).to.have.all.keys('id', 'name');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Another user also gets no phone number",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('contact is null for anyone who is not the reporter or the helper', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().case.contact).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A second helper gets a kind 409",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/help",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "help"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 as a problem detail', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(409);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Priya is already going to help. Thank you!\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Closing while someone helps gives 409",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{amitToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "close"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"ANIMAL_GONE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 as a problem detail', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(409);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Someone is helping, so this SOS can't be closed. Mark it safe instead.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Only the helper can mark reached",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{amitToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/reached",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "reached"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 as a problem detail', () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(403);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Only the helper can do this.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Priya posts an update",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/updates",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "updates"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "text",
+                  "value": "On my way, 10 minutes.",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 with the timeline row', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.expect(pm.response.json().type).to.eql('UPDATE');",
+                  "  pm.expect(pm.response.json().user.name).to.eql('Priya Patil');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Amit is told about it",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{amitToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 and a notification links to this SOS', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const link = '/case/' + pm.collectionVariables.get('caseId');",
+                  "  pm.expect(pm.response.json().some(n => n.link === link)).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Priya: I can't go anymore (GOING -> OPEN)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/release",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "release"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('OPEN again, no helper, no phone number', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const c = pm.response.json();",
+                  "  pm.expect(c.status).to.eql('OPEN');",
+                  "  pm.expect(c.helper).to.eql(null);",
+                  "  pm.expect(c.contact).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Only the reporter can close",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "close"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"ANIMAL_GONE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 as a problem detail', () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(403);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Only the reporter can do this.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Amit closes the SOS (OPEN -> CLOSED)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{amitToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "close"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"ALREADY_HELPED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CLOSED with the reason', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('CLOSED');",
+                  "  pm.expect(pm.response.json().closeReason).to.eql('ALREADY_HELPED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Help on a closed SOS gives 409",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/cases/{{caseId}}/help",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "cases",
+                "{{caseId}}",
+                "help"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('409 as a problem detail', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(409);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"This SOS is closed.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        {
+          "name": "Admin page as a user gives 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "stats"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 as a problem detail', () => {",
+                  "  pm.response.to.have.status(403);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(403);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.eql(\"Only the admin can do this.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
         },
         {
           "name": "Admin dashboard numbers",
           "request": {
             "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
-            "url": "{{baseUrl}}/api/admin/stats"
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "stats"
+              ]
+            }
           },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('200', () => pm.response.to.have.status(200));"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 with every count', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json()).to.include.keys('needHelp', 'beingHelped', 'safe', 'closed', 'removed', 'flagged', 'users', 'blockedUsers');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Closed SOS have a known close reason",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/cases?status=CLOSED",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "cases"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "CLOSED"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// EXPIRED = closed by the server after 7 days with no update",
+                  "pm.test('every reason is one of the five', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const list = pm.response.json();",
+                  "  pm.expect(list.length).to.be.above(0);",
+                  "  list.forEach(c => pm.expect(c.closeReason).to.be.oneOf(['ALREADY_HELPED', 'ANIMAL_GONE', 'WRONG_REPORT', 'OTHER', 'EXPIRED']));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Users with report and help counts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users?q=amit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "amit"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 and Amit has his counts', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const amit = pm.response.json().find(u => u.email === 'amit@gmail.com');",
+                  "  pm.expect(amit.reports).to.be.a('number');",
+                  "  pm.expect(amit.helped).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The admin cannot block himself",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users/1/toggle-active",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "users",
+                "1",
+                "toggle-active"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 409 \"You can't block yourself.\", or 403 on the public demo (sample accounts are protected there)",
+                  "pm.test('refused', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([403, 409]);",
+                  "  pm.expect(pm.response.json().message).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
     {
-      "name": "Help flow",
+      "name": "Rate limit (run last: logins are blocked for up to a minute after it)",
       "item": [
         {
-          "name": "Pick an open SOS that Priya did not send",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/cases?status=OPEN" },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('found one', () => {",
-            "  const c = pm.response.json().find(x => x.reporter && x.reporter.name !== 'Priya Patil' && !x.helper);",
-            "  pm.expect(c, 'an open SOS').to.exist;",
-            "  pm.collectionVariables.set('caseId', c.id);",
-            "});"
-          ] } }]
-        },
-        {
-          "name": "I'm going to help (OPEN -> GOING)",
+          "name": "Too many logins give 429 with Retry-After",
           "request": {
-            "method": "PUT",
-            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
-            "url": "{{baseUrl}}/api/cases/{{caseId}}/help"
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nobody.here@gmail.com\",\n  \"password\": \"Wrong@123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('GOING with Priya as helper', () => {",
-            "  pm.response.to.have.status(200);",
-            "  pm.expect(pm.response.json().status).to.eql('GOING');",
-            "  pm.expect(pm.response.json().helper.name).to.eql('Priya Patil');",
-            "});"
-          ] } }]
-        },
-        {
-          "name": "Help again gives 409",
-          "request": {
-            "method": "PUT",
-            "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }],
-            "url": "{{baseUrl}}/api/cases/{{caseId}}/help"
-          },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('409 someone is already going', () => pm.response.to.have.status(409));"
-          ] } }]
-        },
-        {
-          "name": "I can't go anymore (GOING -> OPEN)",
-          "request": {
-            "method": "PUT",
-            "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
-            "url": "{{baseUrl}}/api/cases/{{caseId}}/release"
-          },
-          "event": [{ "listen": "test", "script": { "exec": [
-            "pm.test('OPEN again, no helper', () => {",
-            "  pm.response.to.have.status(200);",
-            "  pm.expect(pm.response.json().status).to.eql('OPEN');",
-            "  pm.expect(pm.response.json().helper).to.not.be.ok;",
-            "});"
-          ] } }]
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('429 as a problem detail', () => {",
+                  "  pm.response.to.have.status(429);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(429);",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.message).to.eql(body.detail);",
+                  "  pm.expect(body.message).to.match(/^Too many requests\\. Please wait \\d+ seconds and try again\\.$/);",
+                  "});",
+                  "pm.test('Retry-After says how many seconds to wait', () => {",
+                  "  pm.expect(Number(pm.response.headers.get('Retry-After'))).to.be.within(1, 60);",
+                  "});"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// login allows 10 a minute per IP: send 10 quick ones first (unknown email, so no account gets locked)",
+                  "const url = pm.variables.replaceIn('{{baseUrl}}') + '/api/auth/login';",
+                  "const body = { mode: 'raw', raw: JSON.stringify({ email: 'nobody.here@gmail.com', password: 'Wrong@123' }) };",
+                  "const send = () => new Promise(done => pm.sendRequest({ url, method: 'POST', header: { 'Content-Type': 'application/json' }, body }, done));",
+                  "await Promise.all(Array.from({ length: 10 }, send));"
+                ]
+              }
+            }
+          ]
         }
       ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8086"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "amitToken",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "badToken",
+      "value": ""
+    },
+    {
+      "key": "caseId",
+      "value": ""
+    },
+    {
+      "key": "clinicId",
+      "value": ""
     }
   ]
 }
