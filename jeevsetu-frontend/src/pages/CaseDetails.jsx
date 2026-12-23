@@ -122,7 +122,10 @@ export default function CaseDetails() {
   }
   if (c.status === 'AT_VET') statusLine = `At ${clinicName}. ${who(c.helper)} took it there.`;
   if (c.status === 'SAFE') statusLine = 'Safe now 💚 Thank you, everyone!';
-  if (c.status === 'CLOSED') statusLine = `Closed: ${closeReasonLabel(c.closeReason)}.`;
+  if (c.status === 'CLOSED') {
+    const why = closeReasonLabel(c.closeReason);
+    statusLine = why.startsWith('Closed') ? why + '.' : 'Closed: ' + why + '.';
+  }
 
   /* ---------- the one main button (changes with the step) ---------- */
   const go = (path, title, body) => act(`/cases/${c.id}/${path}`, { method: 'PUT' }, title, body);

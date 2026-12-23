@@ -52,7 +52,18 @@ export const CLOSE_REASONS = [
   { id: 'WRONG_REPORT', label: 'I reported it by mistake' },
   { id: 'OTHER', label: 'Another reason' },
 ];
-export const closeReasonLabel = (id) => (CLOSE_REASONS.find((r) => r.id === id) || {}).label || 'Closed';
+// Reasons the server sets by itself (not in the list above, so nobody can pick them)
+const AUTO_CLOSE_REASONS = { EXPIRED: 'Closed automatically after 7 days' };
+// "ALREADY_HELPED" -> "Someone already helped it". A new value we do not know yet, like "NO_REPLY",
+// is still shown in plain words: "No reply".
+export function closeReasonLabel(id) {
+  if (!id) return 'Closed';
+  const known = CLOSE_REASONS.find((r) => r.id === id);
+  if (known) return known.label;
+  if (AUTO_CLOSE_REASONS[id]) return AUTO_CLOSE_REASONS[id];
+  const words = String(id).replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 export const CLINIC_TYPES = {
   GOVT: 'Govt vet hospital',
