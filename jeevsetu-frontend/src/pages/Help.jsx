@@ -19,7 +19,7 @@ export default function Help() {
       <AppBar title="First aid & help" />
       <Body>
         <section className="box mt-3">
-          <h3 className="box-title">How JeevSetu works</h3>
+          <h2 className="box-title">How JeevSetu works</h2>
           <ol className="how">
             {HOW.map(([emoji, title, text]) => (
               <li key={title}><span className="how-emoji">{emoji}</span><span><b>{title}</b><small>{text}</small></span></li>
@@ -37,15 +37,15 @@ export default function Help() {
         </div>
 
         <section className="box">
-          <h3 className="box-title">Always</h3>
+          <h2 className="box-title">Always</h2>
           <ul className="tips">{[...ALWAYS_TIPS, VET_LINE].map((t) => <li key={t}>{t}</li>)}</ul>
         </section>
         <section className="box">
-          <h3 className="box-title">Make it safe first</h3>
+          <h2 className="box-title">Make it safe first</h2>
           <ul className="tips">{SAFE_FIRST.map((t) => <li key={t}>{t}</li>)}</ul>
         </section>
         <section className="box">
-          <h3 className="box-title">Wild animals (snake, monkey, peacock…)</h3>
+          <h2 className="box-title">Wild animals (snake, monkey, peacock…)</h2>
           <p className="quote small-quote">{WILD_TEXT}</p>
         </section>
 

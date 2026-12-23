@@ -13,13 +13,24 @@ import { Loading } from './ui';
 // Every other page is its own small file, fetched in the background right after
 // the first screen shows, so opening a page later is still instant.
 const loaders = [];
-function page(load) {
-  loaders.push(load);
+const mapLoaders = []; // pages with a map (Leaflet is the biggest file): only fetched early for a logged-in user
+function page(load, hasMap = false) {
+  (hasMap ? mapLoaders : loaders).push(load);
   return lazy(load);
 }
 function preloadPages() {
   const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
-  idle(() => loaders.forEach((load) => load().catch(() => {})));
+  const list = localStorage.getItem('token') ? [...loaders, ...mapLoaders] : loaders;
+  // a little after the first screen, one page at a time, so the phone never freezes
+  setTimeout(() => {
+    let i = 0;
+    const next = () => {
+      if (i >= list.length) return;
+      list[i++]().catch(() => {});
+      idle(next);
+    };
+    idle(next);
+  }, 2000);
 }
 
 import Welcome from './pages/Welcome';
@@ -29,13 +40,13 @@ const Verify = page(() => import('./pages/Verify'));
 const Forgot = page(() => import('./pages/Forgot'));
 const Reset = page(() => import('./pages/Reset'));
 import Home from './pages/Home';
-const Report = page(() => import('./pages/Report'));
+const Report = page(() => import('./pages/Report'), true);
 const Sent = page(() => import('./pages/Sent'));
-const CaseDetails = page(() => import('./pages/CaseDetails'));
+const CaseDetails = page(() => import('./pages/CaseDetails'), true);
 const Mine = page(() => import('./pages/Mine'));
-const Nearby = page(() => import('./pages/Nearby'));
+const Nearby = page(() => import('./pages/Nearby'), true);
 const Clinics = page(() => import('./pages/Clinics'));
-const ClinicDetails = page(() => import('./pages/ClinicDetails'));
+const ClinicDetails = page(() => import('./pages/ClinicDetails'), true);
 const Help = page(() => import('./pages/Help'));
 const QuickCheck = page(() => import('./pages/QuickCheck'));
 const Helplines = page(() => import('./pages/Helplines'));
@@ -46,7 +57,7 @@ const ChangePassword = page(() => import('./pages/ChangePassword'));
 import NotFound from './pages/NotFound';
 const Flagged = page(() => import('./pages/admin/Flagged'));
 const Users = page(() => import('./pages/admin/Users'));
-const AdminClinics = page(() => import('./pages/admin/AdminClinics'));
+const AdminClinics = page(() => import('./pages/admin/AdminClinics'), true);
 const AdminHelplines = page(() => import('./pages/admin/AdminHelplines'));
 
 const user = (el) => <Protected>{el}</Protected>;
