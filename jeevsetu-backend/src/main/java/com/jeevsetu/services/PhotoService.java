@@ -1,9 +1,15 @@
 package com.jeevsetu.services;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
+
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,10 +46,21 @@ public class PhotoService {
     @Value("${app.demo.show-code:false}")
     private boolean publicDemo;
 
-    // the app makes every photo small (max 1000 px JPEG, about 200 KB) before uploading,
-    // so 2 MB on the demo is plenty, and 150 x 2 MB can never fill the server's memory
-    private static final long DEMO_MAX_BYTES = 2L * 1024 * 1024;
-    static final int DEMO_MAX_PHOTOS = 150;
+    // The demo keeps its database in memory, on a free server with 512 MB in total (about 256 MB for Java).
+    // The app makes every photo small before uploading (max 1000 px JPEG, about 200 KB), so 600 KB is plenty.
+    // Worst case: 50 uploads x 600 KB = 30 MB, which always fits.
+    static final long DEMO_MAX_BYTES = 600L * 1024;
+    static final int DEMO_MAX_PHOTOS = 50;
+    public static final String DEMO_TOO_BIG = "On the free demo a photo must be 600 KB or smaller.";
+
+    // A tiny file can still say "I am 30,000 x 30,000 pixels" and need gigabytes to open.
+    // So the real width x height is read from the file's header and very big pictures are refused.
+    private static final long MAX_PIXELS = 36_000_000;       // 6000 x 6000
+    private static final String TOO_MANY_PIXELS = "This photo is too large. Use one up to 6000 x 6000 pixels.";
+
+    static {
+        ImageIO.setUseCache(false);     // read pictures in memory, never through temp files on disk
+    }
 
     // Saves the photo and returns its id. No photo (or an empty one) -> null.
     public Long save(MultipartFile file) {
@@ -54,7 +71,7 @@ public class PhotoService {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Photo must be 5 MB or smaller.");
         }
         if (publicDemo && file.getSize() > DEMO_MAX_BYTES) {
-            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "On the free demo a photo must be 2 MB or smaller.");
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, DEMO_TOO_BIG);
         }
         byte[] bytes;
         try {
@@ -67,6 +84,17 @@ public class PhotoService {
         if (type == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, WRONG_TYPE);
         }
+        // JPG and PNG: the header must be readable (so it is a real picture) and not too many pixels.
+        // Java has no WEBP reader, so a WEBP is only checked by its first bytes and its file size.
+        if (!type.equals("image/webp")) {
+            int[] size = imageSize(bytes);
+            if (size == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, WRONG_TYPE);
+            }
+            if ((long) size[0] * size[1] > MAX_PIXELS) {
+                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, TOO_MANY_PIXELS);
+            }
+        }
         Long id = photoRepository.save(new Photo(type, bytes)).getId();
         if (publicDemo) {
             keepNewestOnDemo();
@@ -74,7 +102,7 @@ public class PhotoService {
         return id;
     }
 
-    // The demo keeps its database in memory (512 MB server). So it keeps only the newest 150 uploaded photos:
+    // The demo keeps its database in memory (512 MB server). So it keeps only the newest 50 uploaded photos:
     // older ones are deleted and their SOS / timeline line simply shows no photo. Sample photos are never deleted.
     private void keepNewestOnDemo() {
         List<Long> ids = photoRepository.findUploadedIdsOldestFirst();
@@ -123,6 +151,25 @@ public class PhotoService {
         }
         boolean isReporter = viewer != null && c.getReporter() != null && c.getReporter().getId().equals(viewer.getId());
         return isReporter || (viewer != null && viewer.isAdmin());
+    }
+
+    // { width, height } read from the picture's header only (the pixels are not loaded). Not a picture -> null.
+    static int[] imageSize(byte[] bytes) {
+        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) {
+                return null;
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                return new int[] { reader.getWidth(0), reader.getHeight(0) };
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     // JPG starts with FF D8 FF, PNG with 89 'P' 'N' 'G', WEBP with "RIFF....WEBP". Anything else -> null.

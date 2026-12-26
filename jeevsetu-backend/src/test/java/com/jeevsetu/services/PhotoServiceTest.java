@@ -8,8 +8,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+
+import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,7 +32,8 @@ import com.jeevsetu.repositories.CaseUpdateRepository;
 import com.jeevsetu.repositories.PhotoRepository;
 import com.jeevsetu.repositories.RescueCaseRepository;
 
-// The public demo keeps photos in memory: max 2 MB each, only the newest 150 uploads are kept
+// The public demo keeps photos in memory: max 600 KB each, only the newest 50 uploads are kept.
+// Everywhere: the file must be a real picture and not have too many pixels.
 @ExtendWith(MockitoExtension.class)
 class PhotoServiceTest {
 
@@ -38,13 +44,25 @@ class PhotoServiceTest {
     @InjectMocks
     private PhotoService photoService;
 
-    // the first bytes of a JPG, then zeros
-    private static MockMultipartFile jpg(int size) {
+    // only the first bytes of a JPG, then zeros: it looks like a photo but is not one
+    private static MockMultipartFile fakeJpg(int size) {
         byte[] bytes = new byte[size];
         bytes[0] = (byte) 0xFF;
         bytes[1] = (byte) 0xD8;
         bytes[2] = (byte) 0xFF;
         return new MockMultipartFile("photo", "dog.jpg", "image/jpeg", bytes);
+    }
+
+    // a real picture made in memory (plain grey), as JPG or PNG
+    static byte[] picture(int width, int height, String format) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_BYTE_GRAY);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, format, out);
+        return out.toByteArray();
+    }
+
+    private static MockMultipartFile jpg() throws IOException {
+        return new MockMultipartFile("photo", "dog.jpg", "image/jpeg", picture(40, 30, "jpg"));
     }
 
     @BeforeEach
@@ -53,25 +71,45 @@ class PhotoServiceTest {
     }
 
     @Test
-    @DisplayName("on the demo a photo over 2 MB gets 413 and nothing is saved")
+    @DisplayName("on the demo a photo over 600 KB gets 413 and nothing is saved")
     void bigPhotoOnDemo() {
-        assertThatThrownBy(() -> photoService.save(jpg(3 * 1024 * 1024)))
+        assertThatThrownBy(() -> photoService.save(fakeJpg(700 * 1024)))
                 .isInstanceOf(ResponseStatusException.class)
-                .hasMessageContaining("2 MB");
+                .hasMessageContaining("600 KB");
         verify(photoRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("on the demo the 2 oldest uploads are deleted when there are 152, and their SOS lose the photo")
-    void keepsNewest150() {
+    @DisplayName("a file that only starts like a JPG is refused (400)")
+    void notARealPicture() {
+        assertThatThrownBy(() -> photoService.save(fakeJpg(5000)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("JPG, PNG or WEBP");
+        verify(photoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("a small file with a huge picture inside (7000 x 7000 pixels) is refused before it is opened")
+    void tooManyPixels() throws IOException {
+        byte[] bomb = picture(7000, 7000, "png");       // a plain picture packs very well: only a few KB
+        assertThat((long) bomb.length).isLessThan(PhotoService.DEMO_MAX_BYTES);
+        assertThatThrownBy(() -> photoService.save(new MockMultipartFile("photo", "big.png", "image/png", bomb)))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("too large");
+        verify(photoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("on the demo the 2 oldest uploads are deleted when there are 52, and their SOS lose the photo")
+    void keepsNewest50() throws IOException {
         Photo saved = new Photo("image/jpeg", new byte[0]);
-        saved.setId(152L);
+        saved.setId(52L);
         when(photoRepository.save(any())).thenReturn(saved);
         List<Long> ids = new ArrayList<>();
-        for (long i = 1; i <= 152; i++) ids.add(i);
+        for (long i = 1; i <= 52; i++) ids.add(i);
         when(photoRepository.findUploadedIdsOldestFirst()).thenReturn(ids);
 
-        assertThat(photoService.save(jpg(1000))).isEqualTo(152L);
+        assertThat(photoService.save(jpg())).isEqualTo(52L);
 
         verify(caseRepository).clearPhotos(List.of(1L, 2L));
         verify(updateRepository).clearPhotos(List.of(1L, 2L));
@@ -79,14 +117,14 @@ class PhotoServiceTest {
     }
 
     @Test
-    @DisplayName("150 or fewer uploads: nothing is deleted")
-    void underTheLimit() {
+    @DisplayName("50 or fewer uploads: nothing is deleted")
+    void underTheLimit() throws IOException {
         Photo saved = new Photo("image/jpeg", new byte[0]);
         saved.setId(5L);
         when(photoRepository.save(any())).thenReturn(saved);
         when(photoRepository.findUploadedIdsOldestFirst()).thenReturn(List.of(1L, 2L, 3L, 4L, 5L));
 
-        photoService.save(jpg(1000));
+        photoService.save(jpg());
 
         verify(photoRepository, never()).deleteAllByIdInBatch(anyList());
     }

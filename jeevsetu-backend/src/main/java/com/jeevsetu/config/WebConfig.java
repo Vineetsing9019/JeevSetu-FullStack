@@ -24,6 +24,7 @@ public class WebConfig implements WebMvcConfigurer {
                     return true;
                 }
                 response.setStatus(503);
+                response.setCharacterEncoding("UTF-8");   // else Tomcat writes ISO-8859-1 and a non-English letter breaks
                 response.setContentType("application/problem+json");
                 response.getWriter().write(GlobalExceptionHandler.problemJson(503, "JeevSetu is starting up, please try again in a few seconds."));
                 return false;

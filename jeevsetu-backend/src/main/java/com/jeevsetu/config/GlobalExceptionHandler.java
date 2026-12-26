@@ -2,6 +2,7 @@ package com.jeevsetu.config;
 
 import java.lang.reflect.RecordComponent;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -25,6 +26,8 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import com.jeevsetu.services.PhotoService;
+
 // Every error goes back as an RFC 9457 "problem detail" (content type application/problem+json):
 //   { "title": "Conflict", "status": 409, "detail": "...", "message": "..." }
 // ("type" is left out, which means "about:blank"). "message" is the same text as "detail":
@@ -32,6 +35,10 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 // Never a stack trace.
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    // true only on the public online demo (smaller photo limit there)
+    @Value("${app.demo.show-code:false}")
+    private boolean publicDemo;
 
     // the problem detail for a status and a text (also used by RateLimitFilter)
     public static ProblemDetail problem(HttpStatusCode status, String text) {
@@ -137,10 +144,12 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.METHOD_NOT_ALLOWED, "This action is not allowed here.");
     }
 
-    // photo bigger than spring.servlet.multipart.max-file-size (5 MB)
+    // the upload is bigger than spring.servlet.multipart.max-file-size / max-request-size
+    // (5 MB normally, smaller on the free demo). It was refused before it was read into memory.
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ProblemDetail> handleBigFile(MaxUploadSizeExceededException e) {
-        return error(HttpStatus.PAYLOAD_TOO_LARGE, "Photo must be 5 MB or smaller.");
+        return error(HttpStatus.PAYLOAD_TOO_LARGE,
+                publicDemo ? PhotoService.DEMO_TOO_BIG : "The upload is too big. A photo can be up to 5 MB.");
     }
 
     @ExceptionHandler(MultipartException.class)

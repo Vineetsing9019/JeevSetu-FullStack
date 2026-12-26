@@ -71,6 +71,7 @@ public class SecurityConfig {
     // writes the same problem detail JSON as every other error (GlobalExceptionHandler)
     private void writeJson(HttpServletResponse response, int status, String message) throws java.io.IOException {
         response.setStatus(status);
+        response.setCharacterEncoding("UTF-8");   // else Tomcat writes ISO-8859-1 and a non-English letter breaks
         response.setContentType("application/problem+json");
         response.getWriter().write(GlobalExceptionHandler.problemJson(status, message));
     }

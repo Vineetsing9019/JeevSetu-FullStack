@@ -24,6 +24,7 @@ import jakarta.servlet.http.HttpServletResponse;
 //   register, verify-email, resend-code,
 //   forgot-password, reset-password (each)             5 in 10 minutes
 //   send an SOS (POST /api/cases)                      5 in 10 minutes
+//   a timeline update with a photo                    10 in 10 minutes
 //   everything else                                  120 a minute
 // It runs after Spring Security's CORS step, so the browser can still read the 429 answer.
 @Component
@@ -69,6 +70,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         long seconds = Math.max(1, (probe.getNanosToWaitForRefill() + 999_999_999L) / 1_000_000_000L);
         response.setStatus(429);
         response.setHeader("Retry-After", String.valueOf(seconds));
+        response.setCharacterEncoding("UTF-8");   // else Tomcat writes ISO-8859-1 and a non-English letter breaks
         response.setContentType("application/problem+json");
         response.getWriter().write(GlobalExceptionHandler.problemJson(429,
                 "Too many requests. Please wait " + seconds + " seconds and try again."));
@@ -87,6 +89,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (post && path.equals("/api/cases")) {
             return "sos";
         }
+        // a timeline update that carries a photo (a text-only update is far below 8 KB)
+        if (post && path.endsWith("/updates") && (request.getContentLengthLong() < 0 || request.getContentLengthLong() > 8192)) {
+            return "photo";
+        }
         return "other";
     }
 
@@ -96,6 +102,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
         if (group.equals("other")) {
             return Bucket.builder().addLimit(limit -> limit.capacity(120).refillGreedy(120, Duration.ofMinutes(1))).build();
+        }
+        if (group.equals("photo")) {
+            return Bucket.builder().addLimit(limit -> limit.capacity(10).refillGreedy(10, Duration.ofMinutes(10))).build();
         }
         // auth code steps and sending an SOS
         return Bucket.builder().addLimit(limit -> limit.capacity(5).refillGreedy(5, Duration.ofMinutes(10))).build();
