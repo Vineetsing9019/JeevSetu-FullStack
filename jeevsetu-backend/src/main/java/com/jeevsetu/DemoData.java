@@ -42,6 +42,7 @@ import com.jeevsetu.repositories.OtpCodeRepository;
 import com.jeevsetu.repositories.PhotoRepository;
 import com.jeevsetu.repositories.RescueCaseRepository;
 import com.jeevsetu.repositories.UserRepository;
+import com.jeevsetu.services.DirectoryCache;
 import com.jeevsetu.services.GeoUtil;
 import com.jeevsetu.services.PhotoService;
 
@@ -65,6 +66,7 @@ public class DemoData implements CommandLineRunner {
     @Autowired private CaseFlagRepository flagRepository;
     @Autowired private ClinicRepository clinicRepository;
     @Autowired private HelplineRepository helplineRepository;
+    @Autowired private DirectoryCache directory;
     @Autowired private NotificationRepository notificationRepository;
     @Autowired private PhotoService photoService;
     @Autowired private PasswordEncoder passwordEncoder;
@@ -140,6 +142,9 @@ public class DemoData implements CommandLineRunner {
         } catch (Exception e) {
             log.error("Nightly demo reset failed", e);
         } finally {
+            // the clinics and helplines were deleted and added again: forget the lists kept in memory
+            directory.forgetClinics();
+            directory.forgetHelplines();
             ready = true;
         }
     }

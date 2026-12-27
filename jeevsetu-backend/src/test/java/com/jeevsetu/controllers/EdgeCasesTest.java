@@ -138,6 +138,31 @@ class EdgeCasesTest {
     }
 
     @Test
+    @DisplayName("the helplines list is kept in memory, and an admin change shows at once (the saved list is forgotten)")
+    void cachedListsFollowAdminChanges() throws Exception {
+        String admin = adminToken();
+        int before = ((java.util.List<?>) JsonPath.read(mvc.perform(get("/api/helplines")).andReturn().getResponse().getContentAsString(), "$")).size();
+        mvc.perform(get("/api/helplines")).andExpect(jsonPath("$.length()").value(before));         // from memory
+
+        String added = mvc.perform(post("/api/admin/helplines").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Cache Check Line\",\"kind\":\"NGO\",\"city\":\"All India\",\"phone\":\"1800 123 456\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        mvc.perform(get("/api/helplines")).andExpect(jsonPath("$.length()").value(before + 1));
+        int id = JsonPath.read(added, "$.id");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/admin/helplines/{id}", id)
+                .header("Authorization", admin)).andExpect(status().isOk());
+        mvc.perform(get("/api/helplines")).andExpect(jsonPath("$.length()").value(before));
+
+        // the same for clinics (also used for "3 nearest clinics" on the SOS page)
+        int clinics = ((java.util.List<?>) JsonPath.read(mvc.perform(get("/api/clinics")).andReturn().getResponse().getContentAsString(), "$")).size();
+        mvc.perform(post("/api/admin/clinics").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Cache Check Clinic\",\"type\":\"PRIVATE\",\"area\":\"Naupada\",\"address\":\"Gokhale Road\","
+                        + "\"city\":\"Thane\",\"phone\":\"9000000198\",\"latitude\":19.19,\"longitude\":72.97,\"open24h\":true}"))
+                .andExpect(status().isCreated());
+        mvc.perform(get("/api/clinics")).andExpect(jsonPath("$.length()").value(clinics + 1));
+    }
+
+    @Test
     @DisplayName("a helpline phone with no digits is refused (400) and the same helpline twice is refused (409)")
     void phoneNeedsDigitsAndNoDuplicates() throws Exception {
         String admin = adminToken();

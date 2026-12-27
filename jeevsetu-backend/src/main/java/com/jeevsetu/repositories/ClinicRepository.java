@@ -10,6 +10,5 @@ public interface ClinicRepository extends JpaRepository<Clinic, Long> {
 
     boolean existsByNameIgnoreCaseAndPhone(String name, String phone);
 
-    // clinics inside a box around a place (the nearest ones are then sorted in Java)
-    List<Clinic> findByLatitudeBetweenAndLongitudeBetween(double minLat, double maxLat, double minLng, double maxLng);
+    // (the list of all clinics is kept in memory by DirectoryCache: findAll() is asked once, not per request)
 }

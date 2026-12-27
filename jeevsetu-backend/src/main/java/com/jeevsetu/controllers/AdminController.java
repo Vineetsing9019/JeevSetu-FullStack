@@ -31,6 +31,7 @@ import com.jeevsetu.dto.Forms.RemoveForm;
 import com.jeevsetu.services.AdminService;
 import com.jeevsetu.services.ClinicService;
 import com.jeevsetu.services.CurrentUser;
+import com.jeevsetu.services.DirectoryCache;
 
 import jakarta.validation.Valid;
 
@@ -48,6 +49,9 @@ public class AdminController {
 
     @Autowired
     private CurrentUser currentUser;
+
+    @Autowired
+    private DirectoryCache directory;
 
     @Operation(summary = "Numbers for the admin dashboard")
     @GetMapping("/stats")
@@ -120,19 +124,25 @@ public class AdminController {
     @PostMapping("/clinics")
     @ResponseStatus(HttpStatus.CREATED)
     public ClinicDto addClinic(@Valid @RequestBody ClinicForm form) {
-        return clinicService.create(form);
+        ClinicDto saved = clinicService.create(form);
+        directory.forgetClinics();      // the change is saved: the list in memory is out of date now
+        return saved;
     }
 
     @Operation(summary = "Edit a clinic")
     @PutMapping("/clinics/{id}")
     public ClinicDto editClinic(@PathVariable Long id, @Valid @RequestBody ClinicForm form) {
-        return clinicService.update(id, form);
+        ClinicDto saved = clinicService.update(id, form);
+        directory.forgetClinics();
+        return saved;
     }
 
     @Operation(summary = "Delete a clinic")
     @DeleteMapping("/clinics/{id}")
     public Map<String, String> deleteClinic(@PathVariable Long id) {
-        return clinicService.delete(id);
+        Map<String, String> done = clinicService.delete(id);
+        directory.forgetClinics();
+        return done;
     }
 
     // ---------- helplines ----------
@@ -141,18 +151,24 @@ public class AdminController {
     @PostMapping("/helplines")
     @ResponseStatus(HttpStatus.CREATED)
     public HelplineDto addHelpline(@Valid @RequestBody HelplineForm form) {
-        return clinicService.createHelpline(form);
+        HelplineDto saved = clinicService.createHelpline(form);
+        directory.forgetHelplines();
+        return saved;
     }
 
     @Operation(summary = "Edit a helpline")
     @PutMapping("/helplines/{id}")
     public HelplineDto editHelpline(@PathVariable Long id, @Valid @RequestBody HelplineForm form) {
-        return clinicService.updateHelpline(id, form);
+        HelplineDto saved = clinicService.updateHelpline(id, form);
+        directory.forgetHelplines();
+        return saved;
     }
 
     @Operation(summary = "Delete a helpline")
     @DeleteMapping("/helplines/{id}")
     public Map<String, String> deleteHelpline(@PathVariable Long id) {
-        return clinicService.deleteHelpline(id);
+        Map<String, String> done = clinicService.deleteHelpline(id);
+        directory.forgetHelplines();
+        return done;
     }
 }

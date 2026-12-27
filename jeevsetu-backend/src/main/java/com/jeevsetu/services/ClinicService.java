@@ -40,6 +40,9 @@ public class ClinicService {
     @Autowired
     private CaseMapper mapper;
 
+    @Autowired
+    private DirectoryCache directory;
+
     // true only on the public online demo, where anybody can press "Try as Admin"
     @Value("${app.demo.show-code:false}")
     private boolean publicDemo;
@@ -60,7 +63,7 @@ public class ClinicService {
         ClinicType typeFilter = (type == null || type.isBlank()) ? null : CaseService.parse(ClinicType.class, type);
 
         List<Clinic> clinics = new ArrayList<>();
-        for (Clinic c : clinicRepository.findAll()) {
+        for (Clinic c : directory.clinics()) {             // from memory, see DirectoryCache
             if (typeFilter == null || c.getType() == typeFilter) {
                 clinics.add(c);
             }
@@ -140,7 +143,7 @@ public class ClinicService {
     // "All India" numbers first, then the city's own numbers
     public List<HelplineDto> helplines(String city) {
         List<Helpline> list = new ArrayList<>();
-        for (Helpline h : helplineRepository.findAll()) {
+        for (Helpline h : directory.helplines()) {         // from memory, see DirectoryCache
             boolean allIndia = "All India".equalsIgnoreCase(h.getCity());
             if (city == null || city.isBlank() || allIndia || h.getCity().equalsIgnoreCase(city.trim())) {
                 list.add(h);

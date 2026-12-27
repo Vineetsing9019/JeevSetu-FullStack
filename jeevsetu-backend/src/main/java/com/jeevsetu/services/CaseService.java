@@ -55,7 +55,6 @@ public class CaseService {
     private static final double ALERT_RADIUS_KM = 10;   // people this close get "New SOS near you"
     private static final int ALERT_MAX = 200;           // ... but at most the 200 nearest (a big city has thousands)
     private static final int MAX_OPEN_SOS = 5;
-    private static final double CLINIC_SEARCH_KM = 50;  // look for the nearest clinics inside this box first
     // lists come one page at a time
     public static final int DEFAULT_PAGE_SIZE = 50;
     public static final int MAX_PAGE_SIZE = 100;
@@ -101,6 +100,9 @@ public class CaseService {
 
     @Autowired
     private CaseMapper mapper;
+
+    @Autowired
+    private DirectoryCache directory;
 
     // =====================================================================
     // Reading
@@ -249,13 +251,9 @@ public class CaseService {
     }
 
     // the nearest clinics to a place, with the distance from that place.
-    // First only the clinics inside a 50 km box; if that finds too few, all clinics.
+    // The clinic list comes from memory (DirectoryCache), so the SOS page needs no clinic query.
     public List<ClinicDto> nearestClinics(double lat, double lng, int howMany) {
-        double[] near = GeoUtil.box(lat, lng, CLINIC_SEARCH_KM);
-        List<Clinic> clinics = new ArrayList<>(clinicRepository.findByLatitudeBetweenAndLongitudeBetween(near[0], near[1], near[2], near[3]));
-        if (clinics.size() < howMany) {
-            clinics = new ArrayList<>(clinicRepository.findAll());
-        }
+        List<Clinic> clinics = new ArrayList<>(directory.clinics());     // a copy: the shared list is never sorted
         clinics.sort((a, b) -> Double.compare(
                 GeoUtil.distanceKm(lat, lng, a.getLatitude(), a.getLongitude()),
                 GeoUtil.distanceKm(lat, lng, b.getLatitude(), b.getLongitude())));
