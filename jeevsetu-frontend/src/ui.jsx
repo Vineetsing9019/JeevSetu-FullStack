@@ -45,6 +45,7 @@ const PATHS = {
   radar: (<><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><path d="M12 12l6-6" /></>),
   restore: <path d="M4 11a8 8 0 1 1 2.3 5.7M4 5v6h6" />,
   swap: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
+  expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   eye: (<><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>),
   sort: <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" />,
 };
@@ -310,7 +311,9 @@ export function usePhotoSrc(photoUrl, locked) {
 export function Thumb({ c, src, size = 64, round = 14 }) {
   const a = animal(c.animal);
   const style = { width: size, height: size, borderRadius: round };
-  const remote = usePhotoSrc(src ? null : c.photoUrl, !!c.removed);
+  // lists ask for the small picture (?size=thumb). A server that does not know it yet sends the full photo.
+  const small = c.photoUrl && c.photoUrl.startsWith('/api/photos/') && !c.photoUrl.includes('?') ? c.photoUrl + '?size=thumb' : c.photoUrl;
+  const remote = usePhotoSrc(src ? null : small, !!c.removed);
   const photo = src || remote;
   if (photo) return <img className="thumb" src={photo} alt={a.label} style={style} loading="lazy" />;
   return (
@@ -324,6 +327,7 @@ export function Thumb({ c, src, size = 64, round = 14 }) {
 // (so the animal is never cut off) on a soft blurred copy of the same photo instead of empty bars.
 export function CasePhoto({ c, height = 230 }) {
   const [tall, setTall] = useState(false);
+  const [big, setBig] = useState(false);
   const a = animal(c.animal);
   const src = usePhotoSrc(c.photoUrl, !!c.removed);
   if (!src) {
@@ -339,14 +343,79 @@ export function CasePhoto({ c, height = 230 }) {
   const measure = (e) => setTall(e.currentTarget.naturalHeight > e.currentTarget.naturalWidth * 1.1);
   return (
     <div className={`hero case-photo${tall ? ' tall' : ''}`} style={{ height, '--photo': `url("${src}")` }}>
-      <img src={src} alt={a.label} onLoad={measure} />
+      <button type="button" className="photo-open" aria-label="Open the photo full screen" onClick={() => setBig(true)}>
+        <img src={src} alt={a.label} onLoad={measure} />
+        <span className="photo-zoom" aria-hidden="true"><Icon name="expand" size={16} /></span>
+      </button>
+      <PhotoViewer open={big} src={src} alt={a.label} onClose={() => setBig(false)} />
     </div>
   );
 }
 
+/* ---------- A photo on the whole screen ---------- */
+// Pinch with two fingers (or the mouse wheel) to zoom, drag to move, tap twice to zoom in and out.
+// X, Esc and the phone's Back button close it (useLayer).
+export function PhotoViewer({ open, src, alt = '', onClose }) {
+  const ref = useLayer(open, onClose);
+  const [zoom, setZoom] = useState(1);
+  const fingers = useRef(new Map());
+  const pinch = useRef(null); // { dist, zoom } when the second finger came down
+  const lastTap = useRef(0);
+  useEffect(() => { if (open) setZoom(1); }, [open]);
+  if (!open) return null;
+  const clamp = (z) => Math.min(4, Math.max(1, z));
+  const spread = () => {
+    const [a, b] = [...fingers.current.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  const down = (e) => {
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.current.size === 2) pinch.current = { dist: spread(), zoom };
+  };
+  const move = (e) => {
+    if (!fingers.current.has(e.pointerId)) return;
+    fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.current.size === 2 && pinch.current) setZoom(clamp(pinch.current.zoom * (spread() / pinch.current.dist)));
+  };
+  const up = (e) => {
+    fingers.current.delete(e.pointerId);
+    if (fingers.current.size < 2) pinch.current = null;
+  };
+  const tap = () => {
+    const now = Date.now();
+    if (now - lastTap.current < 320) setZoom(zoom > 1 ? 1 : 2.5);
+    lastTap.current = now;
+  };
+  return (
+    <Layer>
+      <div className="viewer" role="dialog" aria-modal="true" aria-label="Photo" ref={ref} tabIndex={-1}>
+        <div className={`viewer-pan${zoom > 1 ? ' zoomed' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+          onWheel={(e) => setZoom(clamp(zoom * (e.deltaY < 0 ? 1.15 : 0.87)))} onClick={tap}>
+          <img src={src} alt={alt} draggable={false} style={{ width: `${zoom * 100}%`, maxHeight: zoom > 1 ? 'none' : '100%' }} />
+        </div>
+        <button type="button" className="viewer-x" aria-label="Close photo" onClick={onClose}><Icon name="close" /></button>
+        <p className="viewer-tip" aria-hidden="true">{zoom > 1 ? 'Drag to move · tap twice to fit' : 'Pinch or tap twice to zoom'}</p>
+      </div>
+    </Layer>
+  );
+}
+
 /* ---------- One SOS in a list ---------- */
-export function CaseRow({ c, showStatus = false, extra }) {
+// "since 12 min", or "just now"
+const since = (time) => (timeAgo(time) === 'just now' ? 'just now' : 'since ' + timeAgo(time).replace(' ago', ''));
+// calm = the extra line is a next step, not a warning (grey-green instead of red)
+export function CaseRow({ c, showStatus = false, extra, calm = false }) {
   const nav = useNavigate();
+  const { user } = useAuth();
+  // while someone is going: who, and since when ("You are going · 12 min ago"), fresher than the report time
+  let when = timeAgo(c.createdAt);
+  if (showStatus && c.status === 'GOING' && c.goingAt) {
+    const mine = user && c.helper?.id === user.id;
+    when = c.reached
+      ? `${mine ? 'You reached' : 'Reached'} ${timeAgo(c.reachedAt || c.goingAt)}`
+      : `${mine ? 'You are going' : 'Going'} · ${since(c.goingAt)}`;
+  }
+  if (showStatus && c.status === 'AT_VET' && c.atVetAt) when = `At the vet · ${since(c.atVetAt)}`;
   const { knowsPlace } = useViewer(); // no "2 km" from a place the person never chose
   const tag = showStatus && c.status !== 'OPEN' ? <StatusTag status={c.status} /> : <UrgencyTag urgency={c.urgency} />;
   return (
@@ -356,11 +425,11 @@ export function CaseRow({ c, showStatus = false, extra }) {
         <b className="case-row-title">{caseTitle(c)}</b>
         <span className="case-row-meta">
           {c.removed ? <Tag tone="grey">Removed</Tag> : tag}
+          <span className="case-row-when">{knowsPlace && c.distanceKm != null ? `${fmtKm(c.distanceKm)} · ` : ''}{when}</span>
           {c.demo && <DemoTag />}
-          <span>{knowsPlace && c.distanceKm != null ? `${fmtKm(c.distanceKm)} · ` : ''}{timeAgo(c.createdAt)}</span>
         </span>
         <span className="case-row-place">{placeText(c)}</span>
-        {extra && <span className="case-row-extra">{extra}</span>}
+        {extra && <span className={`case-row-extra${calm ? ' calm' : ''}`}>{extra}</span>}
       </span>
       <Icon name="right" size={18} className="row-chev" />
     </button>
@@ -496,7 +565,16 @@ export function Segments({ value, onChange, options }) {
 // locked = the SOS was removed by the admin (its photos need the login token)
 function TimelinePhoto({ url, locked }) {
   const src = usePhotoSrc(url, locked);
-  return src ? <img src={src} alt="" className="tl-photo" loading="lazy" /> : null;
+  const [big, setBig] = useState(false);
+  if (!src) return null;
+  return (
+    <>
+      <button type="button" className="photo-open tl-photo-btn" aria-label="Open the photo full screen" onClick={() => setBig(true)}>
+        <img src={src} alt="Photo with this update" className="tl-photo" loading="lazy" />
+      </button>
+      <PhotoViewer open={big} src={src} alt="Photo with this update" onClose={() => setBig(false)} />
+    </>
+  );
 }
 
 export function Timeline({ updates, locked = false }) {

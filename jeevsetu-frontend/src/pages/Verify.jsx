@@ -1,6 +1,6 @@
 // Email code screen after Register (or after logging in to a not-yet-verified account).
 // POST /api/auth/verify-email gives the login token. "Send a new code" works again after 60 seconds.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { api } from '../api';
@@ -31,7 +31,17 @@ export default function Verify() {
   const [devCode, setDevCode] = useState(state?.devCode || '');
   const [error, setError] = useState('');
   const [left, setLeft] = useCountdown(60);
-  const { control, handleSubmit, formState: { errors, isSubmitting } } = useForm({ defaultValues: { code: '' } });
+  const { control, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm({ defaultValues: { code: '' } });
+  // the 6th digit sends the code by itself (each full code once, so a wrong code is not sent in a loop)
+  const code = watch('code');
+  const tried = useRef('');
+  useEffect(() => {
+    if (/^\d{6}$/.test(code) && tried.current !== code && !isSubmitting) {
+      tried.current = code;
+      handleSubmit(verify)();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code]);
 
   useEffect(() => {
     if (email) sessionStorage.setItem('js-verify-email', email);

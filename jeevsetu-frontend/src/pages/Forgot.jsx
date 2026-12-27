@@ -1,6 +1,6 @@
 // Forgot password: POST /api/auth/forgot-password sends a code by email, then the Reset screen opens.
 // On the free public demo the server cannot send emails, so it says reset is off (403 with a message):
-// then we show that message calmly with "Try as User" and "Create account" instead of a red error.
+// then we show that message calmly with "Go to log in" (the demo logins are there) and "Create account" instead of a red error.
 // The code is never shown on screen (the server does not send it back), so nobody can take over an account.
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -36,7 +36,7 @@ export default function Forgot() {
         <Body className="pad">
           <h1 className="page-title">Reset is off on the demo</h1>
           <p className="notice-line" role="status">{demoNote}</p>
-          <Button block onClick={() => nav('/login')}>Try as User</Button>
+          <Button block onClick={() => nav('/login')}>Go to log in</Button>
           <p className="center-note"><Link to="/register">Create an account</Link></p>
         </Body>
       </Screen>

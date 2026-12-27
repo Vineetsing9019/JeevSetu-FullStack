@@ -23,7 +23,7 @@ export default function ChangePassword() {
       // old login tokens stop working after a password change, so keep the new one the server sent
       if (data.token) login({ token: data.token, user: data.user });
       toast.show(data.message, 'success');
-      nav('/profile');
+      nav('/profile', { replace: true }); // Back from Profile must not open the form again
     } catch (e) {
       setError(e.message);
     }

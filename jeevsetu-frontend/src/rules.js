@@ -4,12 +4,26 @@
 
 const trim = (v) => (typeof v === 'string' ? v.trim() : v);
 
-// name: letters, spaces and dots, 2 to 40 (e.g. "Vineet Girase")
+// Letters of any language (English, मराठी, हिन्दी ...). \p{L} = any letter, \p{M} = the marks that
+// join to a letter (the matras in "प्रिया"). Names may also have a space, dot, apostrophe or hyphen
+// ("D'Souza", "Mary-Ann", "A. K. Patil").
+const NAME_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M} .'’-]{1,39}$/u;
+
+// name: 2 to 40 letters (e.g. "Vineet Girase", "प्रिया पाटील", "D'Souza")
 export const NAME = {
   required: 'Name must be 2-40 letters.',
-  pattern: { value: /^[A-Za-z][A-Za-z .]{1,39}$/, message: 'Name must be 2-40 letters.' },
+  pattern: { value: NAME_PATTERN, message: 'Name must be 2-40 letters (no numbers or symbols).' },
   setValueAs: trim,
 };
+
+// The server learns the wider name rule a little after the app does. Until then it may still answer
+// "Name must be 2-40 letters." to a name this form accepted: say what to do instead of repeating that.
+export function nameErrorFromServer(message) {
+  if (/^(Name|City) must be 2-40 letters/.test(message || '')) {
+    return 'The server could not save this spelling yet. Please type your name and city in English letters, without ’ or -.';
+  }
+  return message;
+}
 
 // email: something@something.domain, max 60
 export const EMAIL = {
@@ -19,17 +33,20 @@ export const EMAIL = {
   setValueAs: (v) => (v || '').trim().toLowerCase(),
 };
 
-// Indian mobile number: 10 digits starting with 6, 7, 8 or 9
+// Indian mobile number: 10 digits starting with 6, 7, 8 or 9.
+// People paste it in many shapes: "+91 98123 45670", "098123-45670", "98123 45670". cleanPhone keeps
+// the digits and takes a leading 91 or 0 away, so all of these become 9812345670 (what is saved).
+export const cleanPhone = (v) => String(v ?? '').replace(/\D/g, '').replace(/^(91|0)(?=[6-9]\d{9}$)/, '');
 export const PHONE = {
   required: 'Enter a 10-digit mobile number.',
-  pattern: { value: /^[6-9][0-9]{9}$/, message: 'Enter a 10-digit mobile number.' },
-  setValueAs: trim,
+  validate: (v) => /^[6-9][0-9]{9}$/.test(cleanPhone(v)) || 'Enter a 10-digit mobile number.',
+  setValueAs: cleanPhone,
 };
 
-// city: letters, spaces and dots, 2 to 40
+// city: 2 to 40 letters (e.g. "Thane", "ठाणे", "Navi Mumbai")
 export const CITY = {
   required: 'City must be 2-40 letters.',
-  pattern: { value: /^[A-Za-z][A-Za-z .]{1,39}$/, message: 'City must be 2-40 letters.' },
+  pattern: { value: NAME_PATTERN, message: 'City must be 2-40 letters (no numbers or symbols).' },
   setValueAs: trim,
 };
 
@@ -79,10 +96,10 @@ const between = (min, max, message) => ({
   setValueAs: trim,
 });
 
-// the animal's name when "Other" is picked (e.g. Snake): letters and spaces only
+// the animal's name when "Other" is picked (e.g. Snake, साप): letters of any language and spaces
 export const ANIMAL_OTHER = {
   required: 'Animal name must be 2-40 letters.',
-  pattern: { value: /^[A-Za-z][A-Za-z ]{1,39}$/, message: 'Animal name must be 2-40 letters.' },
+  pattern: { value: /^[\p{L}\p{M}][\p{L}\p{M} -]{1,39}$/u, message: 'Animal name must be 2-40 letters.' },
   setValueAs: trim,
 };
 

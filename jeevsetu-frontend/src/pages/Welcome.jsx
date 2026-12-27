@@ -26,6 +26,8 @@ export default function Welcome() {
   return (
     <Screen className="welcome">
       <Body>
+        {/* the slides are optional reading: "Skip" goes straight to the sign-up form */}
+        {!last && <button type="button" className="link-btn welcome-skip" onClick={() => go('/register')}>Skip</button>}
         <div className="welcome-art" aria-hidden="true">
           <span className="w-main">{slide.art[0]}</span>
           <span className="w-a">{slide.art[1]}</span>

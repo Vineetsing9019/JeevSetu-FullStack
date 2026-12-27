@@ -1,6 +1,7 @@
 // "SOS sent!" screen, like "Order placed". Shows the case code (JS-1042) and how many people got an alert.
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../auth';
 import { api } from '../api';
 import { caseTitle, placeText } from '../meta';
 import { whatsappLink } from '../shell';
@@ -11,6 +12,7 @@ export default function Sent() {
   const { id } = useParams();
   const { state } = useLocation();
   const nav = useNavigate();
+  const { user } = useAuth();
   // right after sending, the case comes with the page; after a refresh it is loaded again
   const [c, setC] = useState(state?.sent || null);
   const alerted = state?.alerted;
@@ -22,6 +24,8 @@ export default function Sent() {
   }, [c, id, nav]);
 
   if (!c) return <Screen><Body><Loading /></Body></Screen>;
+  // "SOS sent!" is only true for the person who sent it: anyone else gets the SOS page
+  if (c.reporter && user && c.reporter.id !== user.id) return <Navigate to={`/case/${c.id}`} replace />;
 
   return (
     <Screen className="sent">

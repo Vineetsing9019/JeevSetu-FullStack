@@ -131,9 +131,11 @@ export default function CaseDetails() {
   if (c.status === 'GOING') {
     statusLine = isHelper
       ? (c.reached ? 'You reached the spot. Follow the first aid tips below.' : 'You are going. Tap “I’ve reached” when you get there.')
-      : `${who(c.helper)} is going${c.reached ? ' and reached the spot' : ''}.`;
+      : (c.reached
+        ? `${who(c.helper)} reached the spot${c.reachedAt ? ' ' + timeAgo(c.reachedAt) : ''}.`
+        : `${who(c.helper)} is going${c.goingAt ? ` (started ${timeAgo(c.goingAt)})` : ''}.`);
   }
-  if (c.status === 'AT_VET') statusLine = `At ${clinicName}. ${who(c.helper)} took it there.`;
+  if (c.status === 'AT_VET') statusLine = `At ${clinicName}${c.atVetAt ? ' since ' + timeAgo(c.atVetAt).replace(' ago', '') : ''}. ${who(c.helper)} took it there.`;
   if (c.status === 'SAFE') statusLine = 'Safe now 💚 Thank you, everyone!';
   if (c.status === 'CLOSED') {
     const why = closeReasonLabel(c.closeReason);
@@ -147,7 +149,7 @@ export default function CaseDetails() {
     if (active) foot = <Button block onClick={() => { rememberPage(here.pathname); nav('/login', { state: { from: here.pathname } }); }}>Log in to help</Button>;
   } else if (isAdmin) {
     if (c.removed) {
-      foot = <Button block icon="restore" busy={busy} onClick={() => act(`/admin/cases/${c.id}/restore`, { method: 'PUT' }, 'SOS restored', 'Everyone can see it again.')}>Restore</Button>;
+      foot = <Button block icon="restore" onClick={() => setSheet('restore')}>Restore</Button>;
     } else if (flagged) {
       foot = (
         <>
@@ -289,6 +291,9 @@ export default function CaseDetails() {
           )}
         </div>
         <p className="version">Reported by {who(c.reporter)}{c.helper ? ` · Helper: ${who(c.helper)}` : ''}</p>
+        {isAdmin && c.reporter?.id && (
+          <p className="version-link"><Link className="link" to={`/admin/users?id=${c.reporter.id}`}>See the reporter in Users</Link></p>
+        )}
       </Body>
       {foot && <Foot>{foot}</Foot>}
 
@@ -315,6 +320,18 @@ export default function CaseDetails() {
           </>
         )}>
         <p className="sheet-text">The SOS goes back to "Needs help" so someone else can go.</p>
+      </Sheet>
+
+      {/* Restore makes it public again and tells the reporter, so it asks first. "Keep it removed" is the main button. */}
+      <Sheet open={sheet === 'restore'} onClose={shut} title="Show this SOS again?"
+        foot={(
+          <>
+            <Button variant="line" busy={busy} onClick={() => act(`/admin/cases/${c.id}/restore`, { method: 'PUT' }, 'SOS restored', 'Everyone can see it again.')}>Restore</Button>
+            <Button block onClick={shut}>Keep it removed</Button>
+          </>
+        )}>
+        <p className="sheet-text">Everyone will see it again, and the reporter is told that it is back.</p>
+        {c.removedReason && <p className="sheet-text">It was removed because: <b>{c.removedReason}</b>. This reason is not kept after a restore.</p>}
       </Sheet>
 
       {sheet === 'update' && <UpdateSheet c={c} busy={busy} setBusy={setBusy} onClose={shut} onDone={load} />}
@@ -494,6 +511,9 @@ function SafeSheet({ c, busy, act, onClose }) {
 
 /* ---------- Close this SOS: a reason. "Keep it open" is the main button, Close is outlined ---------- */
 function CloseSheet({ c, busy, act, onClose }) {
+  const { user } = useAuth();
+  // "I reported it by mistake" is only true for the reporter (the admin can close other people's SOS)
+  const reasons = CLOSE_REASONS.filter((r) => r.id !== 'WRONG_REPORT' || c.reporter?.id === user?.id);
   const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm({ defaultValues: { reason: '' } });
   useEffect(() => { register('reason', CHOOSE); }, [register]);
   const reason = watch('reason');
@@ -508,7 +528,7 @@ function CloseSheet({ c, busy, act, onClose }) {
       )}>
       <form id="close-form" onSubmit={handleSubmit(save)} noValidate>
         <p className="sheet-text">Why are you closing it?</p>
-        {CLOSE_REASONS.map((r) => (
+        {reasons.map((r) => (
           <Pick key={r.id} on={reason === r.id} title={r.label} onClick={() => setValue('reason', r.id, { shouldValidate: true })} />
         ))}
         {errors.reason && <p className="field-error">Choose a reason.</p>}

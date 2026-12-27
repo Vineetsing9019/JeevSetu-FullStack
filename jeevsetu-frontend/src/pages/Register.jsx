@@ -3,14 +3,16 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
-import { CITY, EMAIL, NAME, PASSWORD, PHONE, confirmOf } from '../rules';
+import { CITY, EMAIL, NAME, PASSWORD, PHONE, confirmOf, nameErrorFromServer } from '../rules';
 import { AppBar, Body, Button, Field, Screen, useTitle } from '../ui';
 
 export default function Register() {
   useTitle('Create account');
   const nav = useNavigate();
   const [error, setError] = useState('');
-  const { register, handleSubmit, getValues, formState: { errors, isSubmitting } } = useForm();
+  // onTouched: a wrong field says so as soon as the person leaves it, not only after "Create account"
+  const { register, handleSubmit, getValues, formState: { errors, isSubmitting } } = useForm({ mode: 'onTouched' });
+  const [showPw, setShowPw] = useState(false);
 
   async function save(form) {
     setError('');
@@ -24,7 +26,7 @@ export default function Register() {
         nav('/verify', { state: { email: form.email, notice: e.message } });
         return;
       }
-      setError(e.message);
+      setError(nameErrorFromServer(e.message));
     }
   }
 
@@ -39,7 +41,7 @@ export default function Register() {
             <input className="input" autoComplete="name" placeholder="e.g. Amit Shah" maxLength={40} {...register('name', NAME)} />
           </Field>
           <Field label="Mobile number" error={errors.phone?.message} hint="Shown only to the person who comes to help your SOS (or whose SOS you go to help), and to the admin.">
-            <input className="input" type="tel" inputMode="numeric" autoComplete="tel" placeholder="10-digit number" maxLength={10} {...register('phone', PHONE)} />
+            <input className="input" type="tel" inputMode="numeric" autoComplete="tel" placeholder="10-digit number" maxLength={17} {...register('phone', PHONE)} />
           </Field>
           <Field label="Email" error={errors.email?.message}>
             <input className="input" type="email" autoComplete="email" placeholder="you@gmail.com" maxLength={60} {...register('email', EMAIL)} />
@@ -48,10 +50,13 @@ export default function Register() {
             <input className="input" autoComplete="address-level2" placeholder="e.g. Thane" maxLength={40} {...register('city', CITY)} />
           </Field>
           <Field label="Password" error={errors.password?.message} hint="8-20 characters with upper case, lower case, a number and a symbol (like Amit@123).">
-            <input className="input" type="password" autoComplete="new-password" placeholder="Make a password" maxLength={20} {...register('password', PASSWORD)} />
+            <span className="pw-wrap">
+              <input className="input" type={showPw ? 'text' : 'password'} autoComplete="new-password" placeholder="Make a password" maxLength={20} {...register('password', PASSWORD)} />
+              <button type="button" className="pw-toggle" aria-pressed={showPw} onClick={() => setShowPw(!showPw)}>{showPw ? 'Hide' : 'Show'}</button>
+            </span>
           </Field>
           <Field label="Confirm password" error={errors.confirm?.message}>
-            <input className="input" type="password" autoComplete="new-password" placeholder="Type it again" maxLength={20}
+            <input className="input" type={showPw ? 'text' : 'password'} autoComplete="new-password" placeholder="Type it again" maxLength={20}
               {...register('confirm', confirmOf(() => getValues('password')))} />
           </Field>
           {error && <p className="form-error" role="alert">{error}</p>}

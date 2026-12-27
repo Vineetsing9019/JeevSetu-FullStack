@@ -115,7 +115,7 @@ export default function Nearby() {
             {/* the radius sits up here, so all 3 segments below fit on a 390px phone */}
             {!isAdmin && (
               <button type="button" className="radius-chip" aria-label="Show SOS within" onClick={() => setSheet('radius')}>
-                {radiusText(radiusKm)} <Icon name="down" size={14} />
+                {radiusKm ? radiusText(radiusKm) : 'Any'} <Icon name="down" size={14} />
               </button>
             )}
             <button type="button" className="appbar-action" onClick={() => set({ view: view === 'list' ? 'map' : '' })}>

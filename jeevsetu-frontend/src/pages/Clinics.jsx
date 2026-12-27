@@ -1,19 +1,26 @@
 // Vet clinics, nearest first, with a type filter. GET /api/clinics?lat&lng&type
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { api, query, savedFirst, useFresh } from '../api';
+// The chosen type is kept in the address (?type=NGO) and the list and scroll position are remembered,
+// so coming Back from a clinic shows the list as it was left.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { api, query, recall, remember, savedFirst, useFresh } from '../api';
 import { useViewer } from '../location';
 import { CLINIC_ICON, CLINIC_TYPES } from '../meta';
 import { fmtKm } from '../geo';
-import { AppBar, Body, DemoTag, Empty, Icon, LoadError, Loading, Screen, Segments, useTitle } from '../ui';
+import { AppBar, Body, DemoTag, Empty, Icon, LoadError, Loading, Screen, Segments, useKeepScroll, useTitle } from '../ui';
 
 const TYPES = [{ value: '', label: 'All' }, ...Object.keys(CLINIC_TYPES).map((k) => ({ value: k, label: CLINIC_TYPES[k].split(' ')[0] }))];
 
 export default function Clinics() {
   useTitle('Vet clinics');
   const { viewer } = useViewer();
-  const [type, setType] = useState('');
-  const [list, setList] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const type = CLINIC_TYPES[params.get('type')] ? params.get('type') : '';
+  const setType = (t) => setParams(t ? { type: t } : {}, { replace: true });
+  const path = '/clinics' + query({ lat: viewer.lat, lng: viewer.lng, type });
+  const [list, setList] = useState(() => recall(path) || null);
+  const asked = useRef(0);
+  const bodyRef = useKeepScroll('clinics|' + type, !!list);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -21,33 +28,36 @@ export default function Clinics() {
   const load = useCallback(async () => {
     setError('');
     setBusy(true);
+    const mine = ++asked.current;
     try {
-      setList(await api('/clinics' + query({ lat: viewer.lat, lng: viewer.lng, type })));
+      const fresh = await api(path);
+      if (mine !== asked.current) return; // another type or place was asked meanwhile
+      remember(path, fresh);
+      setList(fresh);
     } catch (e) {
-      setError(e.message);
+      if (mine === asked.current) setError(e.message);
     } finally {
-      setBusy(false);
+      if (mine === asked.current) setBusy(false);
     }
-  }, [viewer.lat, viewer.lng, type]);
+  }, [path]);
   useEffect(() => { load(); }, [load]);
   useFresh(load);
   // The server may be asleep (up to 2 minutes): show the copy saved in this browser, or the one that came
   // with the app, when the answer is not here in half a second.
   useEffect(() => {
-    const path = '/clinics' + query({ lat: viewer.lat, lng: viewer.lng, type });
     const t = setTimeout(() => savedFirst(path).then((copy) => {
       if (copy) setList((now) => now || (type ? copy.filter((k) => k.type === type) : copy));
     }), 500);
     return () => clearTimeout(t);
-  }, [viewer.lat, viewer.lng, type]);
+  }, [path, type]);
 
   return (
     <Screen>
       <AppBar title="Vet clinics" sub={`Nearest to ${viewer.real ? 'you' : viewer.name}`} />
       <div className="seg-bar"><Segments value={type} onChange={setType} options={TYPES} /></div>
-      <Body>
+      <Body ref={bodyRef}>
         <p className="page-hint">Demo clinics for testing. Always call before you go.</p>
-        {error && <LoadError message={error} onRetry={load} />}
+        {error && !list && <LoadError message={error} onRetry={load} />}
         {!error && !list && <Loading />}
         {list && list.length === 0 && <Empty emoji="🏥" title="No clinics of this type" text="Try All to see every clinic." />}
         {list && list.length > 0 && (

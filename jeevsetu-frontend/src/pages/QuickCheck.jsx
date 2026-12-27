@@ -1,7 +1,7 @@
 // Quick check guide: 3 yes/no questions -> general tips + the 3 nearest clinics + helplines.
 // The questions and tips are in the browser only; clinics and helplines come from the API.
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useNavigationType } from 'react-router-dom';
 import { api, query } from '../api';
 import { rememberPage, useAuth } from '../auth';
 import { useViewer } from '../location';
@@ -9,6 +9,7 @@ import { ALWAYS_TIPS, CLINIC_TYPES, FIRST_AID, HELPLINE_ICON, SAFE_FIRST, VET_LI
 import { fmtKm } from '../geo';
 import { AppBar, Body, Button, Foot, LinkButton, Loading, Pick, Screen, useTitle } from '../ui';
 
+const KEEP = 'js-quick-check';
 const QUESTIONS = [
   { id: 'bleeding', text: 'Is it bleeding?' },
   { id: 'moves', text: 'Can it move or walk?' },
@@ -30,13 +31,32 @@ export default function QuickCheck() {
   useTitle('What should I do?');
   const { user } = useAuth();
   const nav = useNavigate();
-  const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState({});
+  // The step and the answers are kept for this tab, so opening a clinic from the result and pressing Back
+  // shows the result again, not question 1. Opening the guide fresh starts at question 1.
+  const cameBack = useNavigationType() === 'POP';
+  const [kept] = useState(() => {
+    try {
+      return (cameBack && JSON.parse(sessionStorage.getItem(KEEP))) || {};
+    } catch {
+      return {};
+    }
+  });
+  const [step, setStep] = useState(kept.step || 0);
+  const [answers, setAnswers] = useState(kept.answers || {});
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(KEEP, JSON.stringify({ step, answers }));
+    } catch {
+      // storage is off: the guide just starts again
+    }
+  }, [step, answers]);
   const done = step === QUESTIONS.length;
   const q = QUESTIONS[step];
   const urgent = answers.bleeding || answers.moves === false || answers.danger;
 
-  const back = () => (step === 0 ? nav(-1) : setStep(step - 1));
+  // on question 1 leave the guide; opened from a link with nothing behind it, go to the Help page
+  const leave = () => (window.history.state?.idx > 0 ? nav(-1) : nav('/help'));
+  const back = () => (step === 0 ? leave() : setStep(step - 1));
 
   return (
     <Screen className="wizard">

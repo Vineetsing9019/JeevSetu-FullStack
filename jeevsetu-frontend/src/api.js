@@ -336,7 +336,10 @@ export const recall = (key) => remembered.get(key);
 // Called once when the app opens: a tiny request that starts waking the free server,
 // so it is (nearly) awake by the time the person logs in or sends an SOS. Errors are ignored.
 export function wakeServer() {
-  fetch(API_URL + '/api/ping').catch(() => {});
+  fetch(API_URL + '/api/ping')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => { if (d && d.ready !== false) lastAnswerAt = Date.now(); }) // awake and ready: a log in needs no second check
+    .catch(() => {});
 }
 
 // Pages call useFresh(load): when a saved copy was shown and the real answer arrives, load() runs again.

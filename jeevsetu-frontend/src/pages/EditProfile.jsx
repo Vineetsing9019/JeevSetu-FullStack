@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
-import { CITY, NAME, PHONE, PROFILE_ADDRESS } from '../rules';
+import { CITY, NAME, PHONE, PROFILE_ADDRESS, nameErrorFromServer } from '../rules';
 import { AppBar, Body, Button, Field, Foot, LoadError, Loading, Screen, useTitle } from '../ui';
 
 export default function EditProfile() {
@@ -36,9 +36,9 @@ export default function EditProfile() {
       const me = await api('/me', { method: 'PUT', body: { name: form.name, phone: form.phone, city: form.city, address: form.address || null } });
       updateUser(me);
       toast.show('Profile saved', 'success');
-      nav('/profile');
+      nav('/profile', { replace: true }); // Back from Profile must not open the form again
     } catch (e) {
-      setError(e.message);
+      setError(nameErrorFromServer(e.message));
     }
   }
 
@@ -54,7 +54,7 @@ export default function EditProfile() {
             <input className="input" autoComplete="name" maxLength={40} {...register('name', NAME)} />
           </Field>
           <Field label="Mobile number" error={errors.phone?.message} hint="Shown only to the person who comes to help your SOS (or whose SOS you go to help), and to the admin.">
-            <input className="input" type="tel" inputMode="numeric" maxLength={10} {...register('phone', PHONE)} />
+            <input className="input" type="tel" inputMode="numeric" maxLength={17} {...register('phone', PHONE)} />
           </Field>
           <Field label="City" error={errors.city?.message}>
             <input className="input" maxLength={40} {...register('city', CITY)} />

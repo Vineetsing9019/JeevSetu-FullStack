@@ -15,7 +15,7 @@
   --green-wash: #E7F6EC;
   --ink: #111827;
   --ink-2: #4B5563;
-  --ink-3: #8A94A3;
+  --ink-3: #5F6B7A; /* small grey text: 5.4:1 on white, 5:1 on the page grey (was #8A94A3 = 3:1, too faint to read outdoors) */
   --line: #E5E7EB;
   --bg: #F4F5F7;
 }
@@ -156,8 +156,8 @@ button:disabled { cursor: not-allowed; }
 .thumb { display: grid; place-items: center; flex-shrink: 0; object-fit: cover; line-height: 1; }
 .case-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .case-row-title { font-size: 15.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.case-row-meta { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
-.case-row-meta > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.case-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.case-row-when { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .case-row-place { font-size: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .case-row-extra { font-size: 12.5px; font-weight: 600; color: var(--sos-dark); }
 
@@ -381,7 +381,7 @@ textarea.input { min-height: 0; resize: none; line-height: 1.45; }
 .sheet-body .input + .sheet-label { margin-top: 14px; }
 
 /* ---------- notification banners ---------- */
-.ntfs { position: absolute; top: 8px; left: 10px; right: 10px; z-index: 20; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.ntfs { position: absolute; top: 60px; left: 10px; right: 10px; z-index: 20; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .ntf { display: flex; align-items: flex-start; pointer-events: auto; background: rgba(255, 255, 255, .97); border: 1px solid rgba(0, 0, 0, .06); border-radius: 16px; box-shadow: 0 10px 30px rgba(17, 24, 39, .18); animation: drop .3s cubic-bezier(.2, .8, .2, 1); }
 .ntf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 4px 12px 14px; border: 0; background: none; text-align: left; color: var(--ink); }
 .ntf-main b { font-size: 14.5px; font-weight: 700; }
@@ -531,7 +531,7 @@ textarea.input { min-height: 0; resize: none; line-height: 1.45; }
 .note-row.unseen { background: #F0FAF7; }
 .note-row .row-main b { font-weight: 600; font-size: 14.5px; line-height: 1.4; }
 .user-row .row-main b { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.user-row .row-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-row .row-main small { overflow-wrap: anywhere; line-height: 1.4; }
 .lrow .b { flex-shrink: 0; }
 .flush { margin-left: 0 !important; margin-right: 0 !important; }
 .profile-text { min-width: 0; }
@@ -608,3 +608,47 @@ html:has(.wizard), .wizard .body { overscroll-behavior-y: contain; }
 .filter-chip { position: relative; flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 16px; background: #fff; color: var(--ink-2); font-size: 13.5px; font-weight: 600; }
 .filter-chip::after { content: ''; position: absolute; inset: -6px 0; } /* 44 px tall for the thumb */
 .filter-chip.on { border-color: var(--brand); background: var(--brand-wash); color: var(--brand-dark); }
+/* list rows: a calm "next step" line; notifications say how the SOS stands now, finished ones go quiet */
+.case-row-extra.calm { color: var(--brand-dark); font-weight: 600; }
+.note-meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.note-row.over .row-main b { color: var(--ink-2); font-weight: 500; }
+.note-row.over .row-icon { opacity: .55; }
+
+/* ---------- long words never run out of their box ---------- */
+.status-line, .place-row .row-main b, .flag-line, .quote, .tl-body p, .notice span, .case-head h1, .kv dd, .sheet-text, .ntf-main b { overflow-wrap: anywhere; }
+
+/* ---------- small pills keep their look but are 44 px tall for the thumb ---------- */
+.seg, .radius-chip, .appbar-action, .link { position: relative; }
+.seg::after, .radius-chip::after, .appbar-action::after, .link::after { content: ''; position: absolute; inset: -4px 0; }
+.link::after { inset: -8px -4px; }
+.segments { padding: 4px 0; margin: -4px 0; }
+
+/* ---------- sign-up: Show / Hide on the password box; Skip on the welcome slides ---------- */
+.pw-wrap { position: relative; display: block; }
+.pw-wrap .input { padding-right: 68px; }
+.pw-toggle { position: absolute; top: 0; right: 0; height: 100%; min-width: 60px; padding: 0 14px; border: 0; background: none; color: var(--brand); font-size: 14px; font-weight: 700; }
+.welcome .body { position: relative; }
+.welcome-skip { position: absolute; top: 8px; right: 10px; min-height: 44px; padding: 0 12px; }
+
+/* ---------- photos open on the whole screen (PhotoViewer in ui.jsx) ---------- */
+.photo-open { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.photo-zoom { position: absolute; right: 10px; bottom: 10px; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: rgba(17, 24, 39, .55); color: #fff; }
+.tl-photo-btn { height: auto; margin-top: 8px; border-radius: 10px; overflow: hidden; }
+.tl-photo-btn .tl-photo { margin-top: 0; display: block; }
+.viewer { position: absolute; inset: 0; z-index: 40; display: flex; background: #000; pointer-events: auto; animation: fade .18s ease-out; }
+.viewer-pan { flex: 1; min-width: 0; display: flex; overflow: auto; touch-action: none; scrollbar-width: none; cursor: zoom-in; }
+.viewer-pan.zoomed { touch-action: pan-x pan-y; cursor: grab; }
+.viewer-pan::-webkit-scrollbar { display: none; }
+.viewer-pan img { margin: auto; flex-shrink: 0; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+.viewer-x { position: absolute; top: calc(8px + env(safe-area-inset-top)); right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff; }
+.viewer-tip { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); margin: 0; text-align: center; font-size: 13px; color: rgba(255, 255, 255, .75); pointer-events: none; }
+.version-link { margin: -4px 0 8px; text-align: center; }
+
+/* ---------- admin Users: filter chips, the line that tells two people apart ---------- */
+.user-id { font-size: 12.5px; color: var(--ink-3); font-weight: 500; }
+.user-row { align-items: flex-start; }
+.user-row .b { margin-top: 2px; }
+.user-row .link { font-size: 13px; padding: 0; }
+.users-bar { flex-direction: column; align-items: stretch; }
+.check-row { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px 0; font-size: 15px; line-height: 1.4; }
+.check-row input { width: 22px; height: 22px; margin-top: 1px; flex-shrink: 0; accent-color: var(--brand); }
