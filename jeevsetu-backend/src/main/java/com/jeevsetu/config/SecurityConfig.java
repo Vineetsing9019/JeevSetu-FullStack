@@ -50,12 +50,16 @@ public class SecurityConfig {
                 .frameOptions(frame -> frame.deny())                           // X-Frame-Options: DENY (no clickjacking)
                 .httpStrictTransportSecurity(hsts -> hsts                       // HSTS (only sent over https, so localhost is unaffected)
                         .includeSubDomains(true).maxAgeInSeconds(31536000))
-                .referrerPolicy(ref -> ref.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
+                .referrerPolicy(ref -> ref.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                // Permissions-Policy: a page served by this API (only Swagger UI) may never use these
+                .permissionsPolicyHeader(p -> p.policy("geolocation=(), camera=(), microphone=()")))
             .authorizeHttpRequests(auth -> auth
                 // "my SOS" and "I'm helping" need a login (must come before the open /api/cases/{id} rule)
                 .requestMatchers(HttpMethod.GET, "/api/cases/my", "/api/cases/helping").authenticated()
                 // open to everyone: login, health check, photos
                 .requestMatchers("/api/auth/**", "/api/ping", "/api/photos/**", "/error").permitAll()
+                // Actuator health check (only this one is switched on, see application.properties)
+                .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 // API docs (Swagger UI and the OpenAPI JSON)
                 .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 // reading SOS, clinics and helplines is open (a shared WhatsApp link opens without login)

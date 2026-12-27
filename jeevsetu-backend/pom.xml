@@ -45,6 +45,22 @@
 			<artifactId>spring-boot-starter-mail</artifactId>
 		</dependency>
 
+		<!-- Flyway: the MySQL tables are made and changed by the numbered SQL files in
+		     src/main/resources/db/migration (V1, V2 ...), not by Hibernate guessing (ddl-auto=update) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-mysql</artifactId>
+		</dependency>
+		<!-- Actuator: /actuator/health says if the app and its database are up -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+
 		<!-- In-memory database for the online demo (profile "demo") -->
 		<dependency>
 			<groupId>com.h2database</groupId>
