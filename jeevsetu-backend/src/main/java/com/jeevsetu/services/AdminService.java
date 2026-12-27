@@ -51,6 +51,9 @@ public class AdminService {
     @Autowired
     private CaseMapper mapper;
 
+    @Autowired
+    private PhotoService photoService;
+
     // true only on the public online demo, where anybody can press "Try as Admin"
     @Value("${app.demo.show-code:false}")
     private boolean publicDemo;
@@ -140,6 +143,7 @@ public class AdminService {
         stopIfSample(c);
         c.setRemoved(true);
         c.setRemovedReason(form.reason());
+        photoService.setHidden(c, true);        // its photos are now only for the reporter and the admin
         c.setReviewed(true);
         String link = "/case/" + c.getId();
         notificationService.notify(c.getReporter(),
@@ -163,6 +167,7 @@ public class AdminService {
         }
         c.setRemoved(false);
         c.setRemovedReason(null);
+        photoService.setHidden(c, false);
         c.setReviewed(true);        // checked by the admin: not back in the fake list
         notificationService.notify(c.getReporter(), "Your " + c.getTitle() + " SOS is visible again.", "/case/" + c.getId());
         notificationService.notify(c.getHelper(), "The " + c.getTitle() + " SOS you were helping is visible again.", "/case/" + c.getId());

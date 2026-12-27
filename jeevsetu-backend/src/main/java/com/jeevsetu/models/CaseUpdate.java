@@ -16,7 +16,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 // Table: case_updates (one line in the timeline of an SOS)
-// The index makes "which SOS does this photo belong to?" fast (PhotoService.canSee)
+// The index makes "which timeline lines use these photos?" fast (the demo's photo limit clears them)
 @Entity
 @Table(name = "case_updates", indexes = { @Index(name = "idx_updates_photo", columnList = "photoId") })
 public class CaseUpdate {

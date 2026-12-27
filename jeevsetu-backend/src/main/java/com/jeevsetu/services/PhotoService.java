@@ -1,6 +1,11 @@
 package com.jeevsetu.services;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -8,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 
@@ -18,15 +24,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.jeevsetu.models.CaseUpdate;
 import com.jeevsetu.models.Photo;
 import com.jeevsetu.models.RescueCase;
 import com.jeevsetu.models.User;
 import com.jeevsetu.repositories.CaseUpdateRepository;
 import com.jeevsetu.repositories.PhotoRepository;
+import com.jeevsetu.repositories.PhotoRepository.PhotoView;
 import com.jeevsetu.repositories.RescueCaseRepository;
 
-// Saves photos inside MySQL (photos table) and reads them back
+// Saves photos inside MySQL (photos table, with a small copy for lists) and reads them back
 @Service
 public class PhotoService {
 
@@ -58,12 +64,15 @@ public class PhotoService {
     private static final long MAX_PIXELS = 36_000_000;       // 6000 x 6000
     private static final String TOO_MANY_PIXELS = "This photo is too large. Use one up to 6000 x 6000 pixels.";
 
+    static final int THUMB_PX = 160;                         // short side of the small copy shown in lists
+
     static {
         ImageIO.setUseCache(false);     // read pictures in memory, never through temp files on disk
     }
 
     // Saves the photo and returns its id. No photo (or an empty one) -> null.
-    public Long save(MultipartFile file) {
+    // ownerId = the reporter of the SOS this photo belongs to.
+    public Long save(MultipartFile file, Long ownerId) {
         if (file == null || file.isEmpty()) {
             return null;
         }
@@ -86,8 +95,9 @@ public class PhotoService {
         }
         // JPG and PNG: the header must be readable (so it is a real picture) and not too many pixels.
         // Java has no WEBP reader, so a WEBP is only checked by its first bytes and its file size.
+        int[] size = null;
         if (!type.equals("image/webp")) {
-            int[] size = imageSize(bytes);
+            size = imageSize(bytes);
             if (size == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, WRONG_TYPE);
             }
@@ -95,7 +105,10 @@ public class PhotoService {
                 throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, TOO_MANY_PIXELS);
             }
         }
-        Long id = photoRepository.save(new Photo(type, bytes)).getId();
+        Photo photo = new Photo(type, bytes);
+        photo.setOwnerId(ownerId);
+        photo.setThumb(size == null ? null : makeThumb(bytes, size[0], size[1]));     // WEBP: no small copy
+        Long id = photoRepository.save(photo).getId();
         if (publicDemo) {
             keepNewestOnDemo();
         }
@@ -125,39 +138,81 @@ public class PhotoService {
     // Saves bytes we already trust (the demo photos)
     public Long saveBytes(byte[] bytes) {
         Photo photo = new Photo(imageType(bytes), bytes);
+        int[] size = imageSize(bytes);
+        photo.setThumb(size == null ? null : makeThumb(bytes, size[0], size[1]));
         photo.setDemo(true);
         return photoRepository.save(photo).getId();
     }
 
-    // GET /api/photos/{id}. A photo of an SOS the admin removed is hidden ("not found")
-    // from everyone except that SOS's reporter and the admin. A photo that belongs to no SOS is hidden too.
-    public Photo get(Long id, User viewer) {
-        if (!canSee(id, viewer)) {
+    // GET /api/photos/{id} and /api/photos/{id}?size=thumb. One query, and only the bytes that are asked for.
+    // A photo of an SOS the admin removed is hidden ("not found") from everyone except that SOS's reporter and the admin.
+    // loadBytes = false: only "may this viewer see it?" is checked (the picture itself is not read).
+    public PhotoView get(Long id, boolean thumb, boolean loadBytes, User viewer) {
+        Optional<PhotoView> found = !loadBytes ? photoRepository.findInfo(id)
+                : thumb ? photoRepository.findThumb(id) : photoRepository.findFull(id);
+        if (found.isPresent() && loadBytes && thumb && found.get().getBytes() == null) {
+            found = photoRepository.findFull(id);       // no small copy (a WEBP, or a photo saved before thumbnails): send the photo
+        }
+        if (found.isEmpty() || !canSee(found.get(), viewer)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Photo not found.");
         }
-        return photoRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Photo not found."));
+        return found.get();
     }
 
-    private boolean canSee(Long photoId, User viewer) {
-        // 1) the main photo of an SOS
-        Optional<RescueCase> owner = caseRepository.findFirstByPhotoId(photoId);
-        // 2) or a photo in an SOS timeline update
-        if (owner.isEmpty()) {
-            Optional<CaseUpdate> update = updateRepository.findFirstByPhotoId(photoId);
-            if (update.isPresent()) {
-                owner = Optional.of(update.get().getRescueCase());
-            }
-        }
-        if (owner.isEmpty()) {
-            return viewer != null && viewer.isAdmin();
-        }
-        RescueCase c = owner.get();
-        if (!c.isRemoved()) {
+    private boolean canSee(PhotoView photo, User viewer) {
+        if (!photo.getHidden()) {
             return true;                // live SOS: the photo is public, like the SOS itself
         }
-        boolean isReporter = viewer != null && c.getReporter() != null && c.getReporter().getId().equals(viewer.getId());
-        return isReporter || (viewer != null && viewer.isAdmin());
+        return viewer != null && (viewer.isAdmin() || viewer.getId().equals(photo.getOwnerId()));
+    }
+
+    // The admin removed (hidden = true) or restored (false) an SOS: the same for its photo and its timeline photos
+    public void setHidden(RescueCase c, boolean hidden) {
+        List<Long> ids = new ArrayList<>(updateRepository.findPhotoIdsOfCase(c.getId()));
+        if (c.getPhotoId() != null) {
+            ids.add(c.getPhotoId());
+        }
+        if (!ids.isEmpty()) {
+            photoRepository.setHidden(ids, hidden);
+        }
+    }
+
+    // The small copy for lists: short side THUMB_PX, JPEG. Not possible (odd file) -> null, then the full photo is used.
+    // The big photo is never opened in full: only every "step"-th pixel is read, so even a 6000 x 6000
+    // picture needs little memory here.
+    static byte[] makeThumb(byte[] bytes, int width, int height) {
+        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) {
+                return null;
+            }
+            ImageReader reader = readers.next();
+            BufferedImage small;
+            try {
+                reader.setInput(in, true, true);
+                ImageReadParam param = reader.getDefaultReadParam();
+                int step = Math.max(1, Math.min(width, height) / (THUMB_PX * 2));
+                param.setSourceSubsampling(step, step, 0, 0);
+                small = reader.read(0, param);
+            } finally {
+                reader.dispose();
+            }
+            // scale so the short side is THUMB_PX (never bigger than the photo itself)
+            double scale = Math.min(1.0, (double) THUMB_PX / Math.min(small.getWidth(), small.getHeight()));
+            int w = Math.max(1, (int) Math.round(small.getWidth() * scale));
+            int h = Math.max(1, (int) Math.round(small.getHeight() * scale));
+            BufferedImage thumb = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = thumb.createGraphics();
+            g.setColor(Color.WHITE);                // a see-through PNG gets a white background
+            g.fillRect(0, 0, w, h);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(small, 0, 0, w, h, null);
+            g.dispose();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            return ImageIO.write(thumb, "jpg", out) ? out.toByteArray() : null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     // { width, height } read from the picture's header only (the pixels are not loaded). Not a picture -> null.

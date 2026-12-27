@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -328,6 +330,45 @@ class CaseRulesTest {
         newAccount("Hidden Person", "find.me.by.mail@example.com", "9811111130");
         mvc.perform(get("/api/admin/users?q=find.me.by.mail").header("Authorization", admin)).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get("/api/admin/users?q=hidden per").header("Authorization", admin)).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    @DisplayName("photos: a small copy with ?size=thumb, kept by the browser for a year (ETag, 304), hidden when the SOS is removed")
+    void photoThumbnailAndCaching() throws Exception {
+        String reporter = newAccount("Rahul Sharma", "photo.reporter@example.com", "9811111131");
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(800, 600, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "jpg", out);
+        String body = mvc.perform(multipart("/api/cases").file(new org.springframework.mock.web.MockMultipartFile("photo", "dog.jpg", "image/jpeg", out.toByteArray()))
+                        .param("animal", "DOG").param("problem", "SICK").param("urgency", "HELP")
+                        .param("latitude", "19.4100").param("longitude", "72.8100").header("Authorization", reporter))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        int id = JsonPath.read(body, "$.case.id");
+        String url = JsonPath.read(body, "$.case.photoUrl");
+
+        // the full photo: public, kept for a year, with a name tag (ETag)
+        byte[] full = mvc.perform(get(url)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable"))
+                .andExpect(header().exists("ETag")).andReturn().getResponse().getContentAsByteArray();
+        // the small copy: a JPEG with its own tag, much smaller
+        var small = mvc.perform(get(url + "?size=thumb")).andExpect(status().isOk())
+                .andExpect(content().contentType("image/jpeg"))
+                .andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable")).andReturn().getResponse();
+        assertThat(small.getContentAsByteArray().length).isLessThan(full.length);
+        // "I already have it": 304 and no bytes
+        mvc.perform(get(url + "?size=thumb").header("If-None-Match", small.getHeader("ETag")))
+                .andExpect(status().isNotModified()).andExpect(content().bytes(new byte[0]));
+
+        // the admin removes the SOS: the photo is gone for everyone but the reporter and the admin, and is not kept
+        String admin = login(ADMIN, "Vineet@123");
+        mvc.perform(put("/api/admin/cases/{id}/remove", id).header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content(json("reason", "testing photos"))).andExpect(status().isOk());
+        mvc.perform(get(url)).andExpect(status().isNotFound());
+        mvc.perform(get(url + "?size=thumb").header("If-None-Match", small.getHeader("ETag"))).andExpect(status().isNotFound());
+        mvc.perform(get(url).header("Authorization", reporter)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(put("/api/admin/cases/{id}/restore", id).header("Authorization", admin)).andExpect(status().isOk());
+        mvc.perform(get(url)).andExpect(status().isOk());
     }
 
     @Test

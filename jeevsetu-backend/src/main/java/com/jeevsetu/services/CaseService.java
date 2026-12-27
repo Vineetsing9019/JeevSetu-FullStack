@@ -319,7 +319,7 @@ public class CaseService {
             }
         }
 
-        Long photoId = photoService.save(photo);       // null when there is no photo
+        Long photoId = photoService.save(photo, me.getId());       // null when there is no photo
 
         RescueCase c = new RescueCase();
         c.setAnimal(animal);
@@ -619,7 +619,7 @@ public class CaseService {
             caseRepository.moveRelease(c.getId(), nextRelease(c, now));
         }
         CaseUpdate update = new CaseUpdate(c, me, form.text(), UpdateType.UPDATE);
-        update.setPhotoId(photoService.save(photo));
+        update.setPhotoId(photoService.save(photo, c.getReporter().getId()));
         updateRepository.save(update);
 
         String message = me.getFirstName() + " posted an update on the " + c.getTitle() + " SOS.";

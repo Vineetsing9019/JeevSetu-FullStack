@@ -23,10 +23,6 @@ public interface CaseUpdateRepository extends JpaRepository<CaseUpdate, Long> {
     @Query("select u.photoId from CaseUpdate u where u.rescueCase.id = :caseId and u.photoId is not null")
     List<Long> findPhotoIdsOfCase(@org.springframework.data.repository.query.Param("caseId") Long caseId);
 
-    // the timeline line that has this photo (with its SOS and the SOS reporter)
-    @EntityGraph(attributePaths = { "rescueCase", "rescueCase.reporter" })
-    Optional<CaseUpdate> findFirstByPhotoId(Long photoId);
-
     // the photo was deleted (demo photo limit): the timeline line stays, without the photo
     @Modifying
     @Query("update CaseUpdate u set u.photoId = null where u.photoId in :ids")

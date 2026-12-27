@@ -73,7 +73,7 @@ class PhotoServiceTest {
     @Test
     @DisplayName("on the demo a photo over 600 KB gets 413 and nothing is saved")
     void bigPhotoOnDemo() {
-        assertThatThrownBy(() -> photoService.save(fakeJpg(700 * 1024)))
+        assertThatThrownBy(() -> photoService.save(fakeJpg(700 * 1024), 1L))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("600 KB");
         verify(photoRepository, never()).save(any());
@@ -82,7 +82,7 @@ class PhotoServiceTest {
     @Test
     @DisplayName("a file that only starts like a JPG is refused (400)")
     void notARealPicture() {
-        assertThatThrownBy(() -> photoService.save(fakeJpg(5000)))
+        assertThatThrownBy(() -> photoService.save(fakeJpg(5000), 1L))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("JPG, PNG or WEBP");
         verify(photoRepository, never()).save(any());
@@ -93,10 +93,22 @@ class PhotoServiceTest {
     void tooManyPixels() throws IOException {
         byte[] bomb = picture(7000, 7000, "png");       // a plain picture packs very well: only a few KB
         assertThat((long) bomb.length).isLessThan(PhotoService.DEMO_MAX_BYTES);
-        assertThatThrownBy(() -> photoService.save(new MockMultipartFile("photo", "big.png", "image/png", bomb)))
+        assertThatThrownBy(() -> photoService.save(new MockMultipartFile("photo", "big.png", "image/png", bomb), 1L))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("too large");
         verify(photoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("a small copy for lists is made: short side 160 px, a few KB, from a big photo too")
+    void makesAThumbnail() throws IOException {
+        byte[] big = picture(4000, 3000, "jpg");
+        byte[] thumb = PhotoService.makeThumb(big, 4000, 3000);
+
+        assertThat(PhotoService.imageSize(thumb)).containsExactly(213, 160);
+        assertThat(thumb.length).isLessThan(20_000);
+        // a photo smaller than 160 px is not blown up
+        assertThat(PhotoService.imageSize(PhotoService.makeThumb(picture(40, 30, "png"), 40, 30))).containsExactly(40, 30);
     }
 
     @Test
@@ -109,7 +121,7 @@ class PhotoServiceTest {
         for (long i = 1; i <= 52; i++) ids.add(i);
         when(photoRepository.findUploadedIdsOldestFirst()).thenReturn(ids);
 
-        assertThat(photoService.save(jpg())).isEqualTo(52L);
+        assertThat(photoService.save(jpg(), 1L)).isEqualTo(52L);
 
         verify(caseRepository).clearPhotos(List.of(1L, 2L));
         verify(updateRepository).clearPhotos(List.of(1L, 2L));
@@ -124,7 +136,7 @@ class PhotoServiceTest {
         when(photoRepository.save(any())).thenReturn(saved);
         when(photoRepository.findUploadedIdsOldestFirst()).thenReturn(List.of(1L, 2L, 3L, 4L, 5L));
 
-        photoService.save(jpg());
+        photoService.save(jpg(), 1L);
 
         verify(photoRepository, never()).deleteAllByIdInBatch(anyList());
     }

@@ -72,10 +72,6 @@ public interface RescueCaseRepository extends JpaRepository<RescueCase, Long> {
     // flagged = not removed, reported as fake at least once, and not checked by the admin yet
     long countByRemovedFalseAndFlagCountGreaterThanAndReviewedFalse(int flags);
 
-    // the SOS that has this photo (to hide photos of removed SOS)
-    @EntityGraph(attributePaths = { "reporter" })
-    Optional<RescueCase> findFirstByPhotoId(Long photoId);
-
     // how many SOS each of these people reported / helped: one SQL with GROUP BY for the users on the page
     @Query("select c.reporter.id, count(c) from RescueCase c where c.reporter.id in :userIds group by c.reporter.id")
     List<Object[]> countReportsPerUser(@Param("userIds") List<Long> userIds);
