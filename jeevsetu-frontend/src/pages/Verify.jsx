@@ -2,7 +2,7 @@
 // POST /api/auth/verify-email gives the login token. "Send a new code" works again after 60 seconds.
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
@@ -25,7 +25,6 @@ export default function Verify() {
   useTitle('Check your email');
   const { login } = useAuth();
   const toast = useToast();
-  const nav = useNavigate();
   const { state } = useLocation();
   // the email comes from Register or Login; it is kept for a refresh of this page
   const email = state?.email || sessionStorage.getItem('js-verify-email');
@@ -46,8 +45,8 @@ export default function Verify() {
       const data = await api('/auth/verify-email', { method: 'POST', body: { email, code: form.code } });
       sessionStorage.removeItem('js-verify-email');
       login(data);
+      // GuestOnly (components/Protected.jsx) now opens the page the person wanted, else Home
       toast.show('Your account is ready!', 'success', 'Welcome to JeevSetu.');
-      nav('/', { replace: true });
     } catch (e) {
       setError(e.message);
     }
@@ -78,7 +77,7 @@ export default function Verify() {
             <Controller name="code" control={control} rules={CODE}
               render={({ field }) => <CodeBoxes value={field.value} onChange={field.onChange} onBlur={field.onBlur} />} />
           </Field>
-          {devCode && <p className="demo-code">Demo mode: your code is <b>{devCode}</b></p>}
+          {devCode && <p className="demo-code">Test site: your code is <b>{devCode}</b></p>}
           {error && <p className="form-error" role="alert">{error}</p>}
           <Button type="submit" block busy={isSubmitting}>Verify</Button>
         </form>

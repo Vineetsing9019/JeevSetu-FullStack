@@ -53,7 +53,7 @@ export default function EditProfile() {
           <Field label="Full name" error={errors.name?.message}>
             <input className="input" autoComplete="name" maxLength={40} {...register('name', NAME)} />
           </Field>
-          <Field label="Mobile number" error={errors.phone?.message} hint="Only the admin can see it.">
+          <Field label="Mobile number" error={errors.phone?.message} hint="Shown only to the person who comes to help your SOS (or whose SOS you go to help), and to the admin.">
             <input className="input" type="tel" inputMode="numeric" maxLength={10} {...register('phone', PHONE)} />
           </Field>
           <Field label="City" error={errors.city?.message}>

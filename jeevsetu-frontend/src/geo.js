@@ -109,11 +109,18 @@ export async function findAddress(text) {
 // Returns { short: "Kulgaon, Badlapur", full: "Station Road, Kulgaon, Badlapur, 421503", city: "Badlapur" },
 // or null when the lookup fails (no internet, or 4 seconds passed). Answers are kept, so moving the
 // pin back to the same spot (or sending the SOS) does not ask OpenStreetMap again.
+//
+// Fair use: OpenStreetMap's address server (Nominatim) and the map pictures (OSM France) are run by
+// volunteers, free for small apps like this demo. Their limit (1 lookup per second) counts for the whole
+// app, not per phone. So: lookups wait for each other (politeWait), run only when a pin has stopped for
+// 1 second on the place step, and answers are remembered per ~11 m square. If JeevSetu ever gets many
+// users at once, move both to a paid or self-hosted server.
 const placeCache = new Map();
 const uniq = (parts) => parts.filter((p, i) => p && parts.indexOf(p) === i);
 
 export async function findPlace(lat, lng) {
-  const key = `${Number(lat).toFixed(5)},${Number(lng).toFixed(5)}`;
+  // 4 decimals = about 11 m: a GPS reading that wobbles a few metres is the same address
+  const key = `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}`;
   if (placeCache.has(key)) return placeCache.get(key);
   try {
     await politeWait();

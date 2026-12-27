@@ -1,11 +1,12 @@
 // Shared building blocks for every screen: layout, buttons, rows, sheets, tags.
 // Rule for every screen: one job, one big main button.
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate, useNavigationType } from 'react-router-dom';
 import { photoSrc } from './api';
 import { useAuth } from './auth';
 import { usePulse } from './pulse';
+import { useViewer } from './location';
 import { fmtKm, timeAgo } from './geo';
 import { STATUS, TRACK, URGENCY, animal, caseTitle, initials, placeText } from './meta';
 
@@ -43,6 +44,9 @@ const PATHS = {
   users: (<><circle cx="9" cy="8" r="3.5" /><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M17 14.5c3 0 5 1.7 5 4.5" /></>),
   radar: (<><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><path d="M12 12l6-6" /></>),
   restore: <path d="M4 11a8 8 0 1 1 2.3 5.7M4 5v6h6" />,
+  swap: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
+  eye: (<><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>),
+  sort: <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" />,
 };
 
 export function Icon({ name, size = 22, stroke = 2, className = '' }) {
@@ -61,6 +65,83 @@ export function Layer({ children }) {
   return el ? createPortal(children, el) : null;
 }
 
+/* ---------- What every pop-up shares (bottom sheet, camera, full-screen photo) ----------
+   useLayer(open, onClose) gives the pop-up a ref for its outer element and does four things:
+   1. the phone's Back button closes the pop-up instead of leaving the page (one history step per pop-up),
+   2. Esc closes it (only the top one),
+   3. the keyboard focus moves into it and cannot reach the page behind (that page is made "inert"),
+   4. when it closes, the focus goes back to the button that opened it. */
+const LOAD = Math.random().toString(36).slice(2, 7); // new on every page load, so an old history step is never taken for a live pop-up
+const layers = [];         // the open pop-ups, the top one last
+const closing = new Set(); // pop-ups that closed in this very moment (one that swaps for another hands over its history step)
+
+function setInert() {
+  document.querySelectorAll('.app-root > .screen').forEach((el) => { el.inert = layers.length > 0; });
+  layers.forEach((l, i) => { if (l.ref.current) l.ref.current.inert = i < layers.length - 1; });
+}
+if (typeof window !== 'undefined') {
+  // Back landed on the history step of a pop-up that is no longer open (the page moved on while it was open): skip it
+  window.addEventListener('popstate', () => {
+    const top = window.history.state?.jsLayer;
+    if (top && !layers.some((l) => l.id === top)) window.history.back();
+  });
+}
+
+export function useLayer(open, onClose) {
+  const ref = useRef(null);
+  const id = LOAD + useId();
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+  useEffect(() => {
+    if (!open) return undefined;
+    const me = { id, ref };
+    const before = document.activeElement;
+    layers.push(me);
+    setInert();
+    const state = window.history.state || {};
+    if (closing.has(id)) closing.delete(id); // opened again in the same moment: its step is still there
+    else if (state.jsLayer && closing.has(state.jsLayer)) window.history.replaceState({ ...state, jsLayer: id }, '');
+    else window.history.pushState({ ...state, jsLayer: id }, '');
+
+    const onPop = () => {
+      const top = window.history.state?.jsLayer;
+      const above = layers.slice(layers.indexOf(me)).some((l) => l.id === top);
+      if (!above) close.current(); // Back went past this pop-up's step
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape' && layers[layers.length - 1] === me) close.current();
+    };
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('keydown', onKey);
+    const el = ref.current;
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('keydown', onKey);
+      layers.splice(layers.indexOf(me), 1);
+      setInert();
+      if (before && before.focus && document.contains(before)) before.focus({ preventScroll: true });
+      // closed by X, a button or a tap outside: take its step out of the history again
+      closing.add(id);
+      setTimeout(() => {
+        if (!closing.delete(id)) return;
+        if (window.history.state?.jsLayer === id) window.history.back();
+      }, 0);
+    };
+  }, [open, id]);
+  return ref;
+}
+
+// Run fn once no pop-up's history step is on top any more (e.g. "Discard" in a sheet, then leave the page)
+export function whenLayersClosed(fn) {
+  const go = () => {
+    if (window.history.state?.jsLayer) window.addEventListener('popstate', go, { once: true });
+    else fn();
+  };
+  setTimeout(go, 0);
+}
+
 /* ---------- Page title in the browser tab ---------- */
 export function useTitle(title) {
   useEffect(() => {
@@ -70,7 +151,29 @@ export function useTitle(title) {
 
 /* ---------- Page layout ---------- */
 export const Screen = ({ children, className = '' }) => <div className={`screen ${className}`}>{children}</div>;
-export const Body = ({ children, className = '' }) => <main className={`body ${className}`}>{children}</main>;
+export const Body = ({ children, className = '', ref }) => <main ref={ref} className={`body ${className}`}>{children}</main>;
+
+// A list page keeps its place: const ref = useKeepScroll('nearby|SAFE', listIsOnScreen); <Body ref={ref}>
+// Coming Back to the page scrolls to where it was left; opening it fresh (a tab, a link) starts at the top.
+const scrolls = new Map();
+export function useKeepScroll(key, ready) {
+  const ref = useRef(null);
+  const cameBack = useNavigationType() === 'POP';
+  const placed = useRef('');
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !ready) return undefined;
+    if (placed.current !== key) {
+      // once per list: back where it was, or at the top for another tab or filter
+      el.scrollTop = cameBack && placed.current === '' ? scrolls.get(key) || 0 : 0;
+      placed.current = key;
+    }
+    const onScroll = () => scrolls.set(key, el.scrollTop);
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [key, ready, cameBack]);
+  return ref;
+}
 export const Foot = ({ children }) => <footer className="foot">{children}</footer>;
 
 export function AppBar({ title, sub, back = true, onBack, right }) {
@@ -143,18 +246,14 @@ export function TabBar() {
 }
 
 /* ---------- Bottom sheet (pop-up from the bottom, like every phone app) ---------- */
-export function Sheet({ open, onClose, title, children, foot }) {
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+// sticky = a sheet with something typed in it: a tap on the dark area does not close it (X and Back do)
+export function Sheet({ open, onClose, title, children, foot, sticky = false }) {
+  const ref = useLayer(open, onClose);
   if (!open) return null;
   return (
     <Layer>
-      <div className="sheet-wrap" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="sheet-dim" onClick={onClose} />
+      <div className="sheet-wrap" role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1}>
+        <div className="sheet-dim" onClick={sticky ? undefined : onClose} />
         <div className="sheet">
           <div className="sheet-grab" />
           <div className="sheet-head">
@@ -248,6 +347,7 @@ export function CasePhoto({ c, height = 230 }) {
 /* ---------- One SOS in a list ---------- */
 export function CaseRow({ c, showStatus = false, extra }) {
   const nav = useNavigate();
+  const { knowsPlace } = useViewer(); // no "2 km" from a place the person never chose
   const tag = showStatus && c.status !== 'OPEN' ? <StatusTag status={c.status} /> : <UrgencyTag urgency={c.urgency} />;
   return (
     <button type="button" className="case-row" onClick={() => nav(`/case/${c.id}`)}>
@@ -257,7 +357,7 @@ export function CaseRow({ c, showStatus = false, extra }) {
         <span className="case-row-meta">
           {c.removed ? <Tag tone="grey">Removed</Tag> : tag}
           {c.demo && <DemoTag />}
-          <span>{c.distanceKm != null ? `${fmtKm(c.distanceKm)} · ` : ''}{timeAgo(c.createdAt)}</span>
+          <span>{knowsPlace && c.distanceKm != null ? `${fmtKm(c.distanceKm)} · ` : ''}{timeAgo(c.createdAt)}</span>
         </span>
         <span className="case-row-place">{placeText(c)}</span>
         {extra && <span className="case-row-extra">{extra}</span>}

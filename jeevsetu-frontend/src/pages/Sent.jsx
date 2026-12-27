@@ -42,7 +42,7 @@ export default function Sent() {
           </div>
           <Tracker status={c.status} />
         </div>
-        <p className="sent-note">You can leave now. Follow it anytime from <b>My SOS</b>.</p>
+        <p className="sent-note">You can leave now. Open it anytime from <b>My SOS</b> to add an update or close it.</p>
       </Body>
       <Foot>
         <div className="stack">

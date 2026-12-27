@@ -1,5 +1,5 @@
 // Every screen of the app and who can open it. On a laptop the app shows inside a phone frame.
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { LayerCtx } from './ui';
 import { ToastProvider, useToast } from './toast';
@@ -69,8 +69,13 @@ const guest = (el) => <GuestOnly>{el}</GuestOnly>;
 function RedirectNotice() {
   const location = useLocation();
   const toast = useToast();
+  const shown = useRef('');
   useEffect(() => {
-    if (location.state?.alert) toast.show(location.state.alert, 'danger');
+    // once per visit of that page (closing a sheet or pressing Back to it must not show it again)
+    if (location.state?.alert && shown.current !== location.key) {
+      shown.current = location.key;
+      toast.show(location.state.alert, 'danger');
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state]);
   return null;

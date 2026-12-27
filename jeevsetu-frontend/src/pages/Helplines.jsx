@@ -1,10 +1,10 @@
 // Helplines: public emergency numbers + demo animal helplines. GET /api/helplines?city
 // Demo rows have no Call button (the number is made up).
 import { useCallback, useEffect, useState } from 'react';
-import { api, query, useFresh } from '../api';
+import { api, query, savedFirst, useFresh } from '../api';
 import { useAuth } from '../auth';
-import { HELPLINE_ICON, HELPLINE_KINDS, isDemoPhone } from '../meta';
-import { AppBar, Body, Empty, LinkButton, LoadError, Loading, Screen, Tag, useTitle } from '../ui';
+import { ALWAYS_HELPLINES, HELPLINE_ICON, HELPLINE_KINDS, isDemoPhone } from '../meta';
+import { AppBar, Body, LinkButton, LoadError, Loading, Screen, Tag, useTitle } from '../ui';
 
 export default function Helplines() {
   useTitle('Helplines');
@@ -12,15 +12,26 @@ export default function Helplines() {
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
 
+  const path = '/helplines' + query({ city: user?.city });
   const load = useCallback(async () => {
     setError('');
     try {
-      setList(await api('/helplines' + query({ city: user?.city })));
+      setList(await api(path));
     } catch (e) {
       setError(e.message);
     }
-  }, [user?.city]);
+  }, [path]);
   useEffect(() => { load(); }, [load]);
+  // The server may be asleep (up to 2 minutes): show the copy saved in this browser, or the one that came
+  // with the app, when the answer is not here in half a second.
+  useEffect(() => {
+    const t = setTimeout(() => savedFirst(path).then((copy) => { if (copy) setList((now) => now || copy); }), 500);
+    return () => clearTimeout(t);
+  }, [path]);
+
+  // 112 and 101 are always on screen, first. The list from the server follows, without repeating them.
+  const fixed = ALWAYS_HELPLINES.map((h) => h.phone);
+  const rows = [...ALWAYS_HELPLINES, ...(list || []).filter((h) => !fixed.includes(h.phone))];
   useFresh(load); // a saved copy was shown: load again when the real answer arrives
 
   return (
@@ -28,12 +39,8 @@ export default function Helplines() {
       <AppBar title="Helplines" sub={user?.city ? `${user.city} and All India` : 'All cities'} />
       <Body>
         <div className="notice amber"><b>Public numbers, verify before calling.</b><span>Rows marked “Demo number” are made up for testing.</span></div>
-        {error && <LoadError message={error} onRetry={load} />}
-        {!error && !list && <Loading />}
-        {list && list.length === 0 && <Empty emoji="📞" title="No helplines yet" text="The admin has not added any helplines." />}
-        {list && list.length > 0 && (
-          <div className="group mt-3">
-            {list.map((h) => (
+        <div className="group mt-3">
+          {rows.map((h) => (
               <div key={h.id} className="lrow">
                 <span className="row-icon">{HELPLINE_ICON[h.kind] || '📞'}</span>
                 <span className="row-main">
@@ -44,9 +51,10 @@ export default function Helplines() {
                   ? <Tag tone="grey">Demo number</Tag>
                   : <LinkButton size="sm" icon="phone" href={`tel:${h.phone}`}>Call</LinkButton>}
               </div>
-            ))}
-          </div>
-        )}
+          ))}
+        </div>
+        {error && !list && <LoadError message={error} onRetry={load} />}
+        {!error && !list && <Loading text="Loading the other helplines…" />}
       </Body>
     </Screen>
   );

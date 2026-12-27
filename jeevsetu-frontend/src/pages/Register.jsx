@@ -38,7 +38,7 @@ export default function Register() {
           <Field label="Full name" error={errors.name?.message}>
             <input className="input" autoComplete="name" placeholder="e.g. Amit Shah" maxLength={40} {...register('name', NAME)} />
           </Field>
-          <Field label="Mobile number" error={errors.phone?.message} hint="Only the admin can see it.">
+          <Field label="Mobile number" error={errors.phone?.message} hint="Shown only to the person who comes to help your SOS (or whose SOS you go to help), and to the admin.">
             <input className="input" type="tel" inputMode="numeric" autoComplete="tel" placeholder="10-digit number" maxLength={10} {...register('phone', PHONE)} />
           </Field>
           <Field label="Email" error={errors.email?.message}>

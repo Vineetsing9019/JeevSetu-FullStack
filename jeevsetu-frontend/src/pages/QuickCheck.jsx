@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, query } from '../api';
-import { useAuth } from '../auth';
+import { rememberPage, useAuth } from '../auth';
 import { useViewer } from '../location';
 import { ALWAYS_TIPS, CLINIC_TYPES, FIRST_AID, HELPLINE_ICON, SAFE_FIRST, VET_LINE, isDemoPhone } from '../meta';
 import { fmtKm } from '../geo';
@@ -55,7 +55,7 @@ export default function QuickCheck() {
       </Body>
       <Foot>
         {!done && <Button block disabled={answers[q.id] === undefined} onClick={() => setStep(step + 1)}>Next</Button>}
-        {done && <Button variant={urgent ? 'sos' : 'primary'} block onClick={() => (user ? nav('/report') : nav('/login', { state: { from: '/report' } }))}>🆘 Send an SOS</Button>}
+        {done && <Button variant={urgent ? 'sos' : 'primary'} block onClick={() => { if (!user) rememberPage('/report'); nav(user ? '/report' : '/login'); }}>🆘 Send an SOS</Button>}
       </Foot>
     </Screen>
   );

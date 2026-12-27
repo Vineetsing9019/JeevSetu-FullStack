@@ -3,7 +3,7 @@
 // If the camera can't be used (blocked, missing, or the page is on plain http),
 // the person can still choose a photo from the gallery.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Layer, Icon } from './ui.jsx';
+import { Layer, Icon, useLayer } from './ui.jsx';
 
 // Can this page open the camera itself?
 export const cameraWorks = () =>
@@ -73,12 +73,8 @@ export function Camera({ open, onClose, onShot, onGallery, max = 1000 }) {
     };
   }, [open, facing, stop]);
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  // Back and Esc close the camera, the focus moves into it and comes back afterwards (see useLayer in ui.jsx)
+  const layerRef = useLayer(open, onClose);
 
   // Take the picture: copy the current video frame onto a canvas and save it as a JPEG.
   const shoot = () => {
@@ -101,7 +97,7 @@ export function Camera({ open, onClose, onShot, onGallery, max = 1000 }) {
   if (!open) return null;
   return (
     <Layer>
-      <div className="cam" role="dialog" aria-modal="true" aria-label="Camera">
+      <div className="cam" role="dialog" aria-modal="true" aria-label="Camera" ref={layerRef} tabIndex={-1}>
         <div className="cam-top">
           <button type="button" className="cam-icon" aria-label="Close camera" onClick={onClose}><Icon name="close" /></button>
           <span className="cam-title">Take a photo</span>

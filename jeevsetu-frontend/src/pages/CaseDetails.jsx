@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, query, useFresh } from '../api';
-import { useAuth } from '../auth';
+import { rememberPage, useAuth } from '../auth';
 import { useViewer } from '../location';
 import { useToast } from '../toast';
 import { Camera, cameraWorks } from '../camera';
@@ -36,15 +36,18 @@ export default function CaseDetails() {
   const c = data?.case;
   useTitle(c ? caseTitle(c) : 'SOS');
 
+  const asked = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++asked.current; // a late answer to an older question (another SOS, another place) is dropped
     try {
       const d = await api('/cases/' + id + query({ lat: viewer.lat, lng: viewer.lng }));
+      if (mine !== asked.current) return;
       setData(d);
       setError('');
-      if (isAdmin && d.case.flagCount > 0) setFlags(await api('/admin/cases/' + id + '/flags'));
-      else setFlags([]);
+      const f = isAdmin && d.case.flagCount > 0 ? await api('/admin/cases/' + id + '/flags') : [];
+      if (mine === asked.current) setFlags(f);
     } catch (e) {
-      setError(e.status === 404 ? 'not-found' : e.message);
+      if (mine === asked.current) setError(e.status === 404 ? 'not-found' : e.message);
     }
   }, [id, viewer.lat, viewer.lng, isAdmin]);
   useEffect(() => { load(); }, [load]);
@@ -119,7 +122,8 @@ export default function CaseDetails() {
   const dirs = directionsLink(c.latitude, c.longitude);
   const share = whatsappLink(c);
   // a guest on the default demo place is not really there, so "100 m away" would be wrong
-  const km = knowsPlace ? c.distanceKm : null;
+  // and the reporter stood next to the animal: "100 m away" on their own SOS would only confuse
+  const km = knowsPlace && !isReporter ? c.distanceKm : null;
 
   // One sentence that says where things stand.
   let statusLine = '';
@@ -140,7 +144,7 @@ export default function CaseDetails() {
   const go = (path, title, body) => act(`/cases/${c.id}/${path}`, { method: 'PUT' }, title, body);
   let foot = null;
   if (!user) {
-    if (active) foot = <Button block onClick={() => nav('/login', { state: { from: here.pathname } })}>Log in to help</Button>;
+    if (active) foot = <Button block onClick={() => { rememberPage(here.pathname); nav('/login', { state: { from: here.pathname } }); }}>Log in to help</Button>;
   } else if (isAdmin) {
     if (c.removed) {
       foot = <Button block icon="restore" busy={busy} onClick={() => act(`/admin/cases/${c.id}/restore`, { method: 'PUT' }, 'SOS restored', 'Everyone can see it again.')}>Restore</Button>;
@@ -154,8 +158,9 @@ export default function CaseDetails() {
     }
   } else if (!c.removed) {
     if (c.status === 'OPEN') {
+      // the reporter: tell more (outlined) or ask friends (the one main button). "Close this SOS" is the link under the status line.
       foot = isReporter
-        ? <LinkButton variant="primary" block icon="chat" href={share}>Ask friends on WhatsApp</LinkButton>
+        ? (<><Button variant="line" icon="edit" onClick={() => setSheet('update')}>Add update</Button><LinkButton variant="primary" block icon="chat" href={share}>Ask friends</LinkButton></>)
         : (<><LinkButton icon="share" href={share}>Share</LinkButton><Button block onClick={() => setSheet('going')}>I'm going to help</Button></>);
     } else if (c.status === 'GOING' && isHelper) {
       foot = c.reached
@@ -173,7 +178,7 @@ export default function CaseDetails() {
     <Row key="wa" icon="chat" title="Share on WhatsApp" href={share} onClick={shut} />,
     <Row key="map" icon="nav" title="Open in Google Maps" href={dirs} onClick={shut} />,
   ];
-  const updateInFoot = (c.status === 'GOING' && isReporter) || (c.status === 'GOING' && isHelper && c.reached);
+  const updateInFoot = (c.status === 'GOING' && isReporter) || (c.status === 'GOING' && isHelper && c.reached) || (c.status === 'OPEN' && isReporter && !isAdmin);
   if (user && active && !updateInFoot) more.push(<Row key="upd" icon="edit" title="Add an update" onClick={() => setSheet('update')} />);
   if (!isAdmin && isHelper && c.status === 'GOING') {
     more.push(<Row key="safe" icon="check" title="It's safe, no vet needed" onClick={() => setSheet('safe')} />);
@@ -222,6 +227,11 @@ export default function CaseDetails() {
         <section className="box">
           {c.status !== 'CLOSED' && <Tracker status={c.status} />}
           <p className={`status-line s-${c.status.toLowerCase()}`}>{statusLine}</p>
+          {!isAdmin && isReporter && c.status === 'OPEN' && !c.removed && (
+            <p className="status-action">
+              Animal gone or already helped? <button type="button" className="link-btn" onClick={() => setSheet('close')}>Close this SOS</button>
+            </p>
+          )}
         </section>
 
         {c.contact && <ContactCard c={c} />}
@@ -291,6 +301,7 @@ export default function CaseDetails() {
         <p className="sheet-text">
           The animal is {c.distanceKm != null ? <b>{fmtKm(c.distanceKm)}</b> : 'near'} {c.distanceKm != null ? 'away' : ''}. Everyone will see that you are going.
         </p>
+        <p className="sheet-text">The person who reported it will see your name and mobile number, and you will see theirs, so you can call each other.</p>
         {c.wild && <p className="notice amber wild-inline">{WILD_TEXT}</p>}
         <p className="sheet-label">Make it safe first</p>
         <ul className="tips">{SAFE_FIRST.map((t) => <li key={t}>{t}</li>)}</ul>
@@ -341,10 +352,18 @@ function ContactCard({ c }) {
 }
 
 /* ---------- Add update: text (2-500) and an optional photo ---------- */
+// What was typed (and the photo) is kept per SOS until it is posted, so Back, X or a call coming in
+// does not lose it: open "Add update" again and it is still there.
+const updateDrafts = new Map();
 function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
   const toast = useToast();
-  const { register, handleSubmit, formState: { errors } } = useForm();
-  const [photo, setPhoto] = useState(null); // { blob, url }
+  const kept = updateDrafts.get(c.id);
+  const { register, handleSubmit, watch, formState: { errors } } = useForm({ defaultValues: { text: kept?.text || '' } });
+  const [photo, setPhoto] = useState(() => (kept?.blob ? { blob: kept.blob, url: URL.createObjectURL(kept.blob) } : null)); // { blob, url }
+  useEffect(() => {
+    const sub = watch((v) => updateDrafts.set(c.id, { ...updateDrafts.get(c.id), text: v.text }));
+    return () => sub.unsubscribe();
+  }, [watch, c.id]);
   const [photoErr, setPhotoErr] = useState('');
   const fileRef = useRef(null);   // gallery (no "capture")
   const cameraRef = useRef(null); // the phone's camera app (capture="environment")
@@ -357,6 +376,7 @@ function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
     const problemText = checkPhoto(blob);
     if (problemText) { setPhotoErr(problemText); return; }
     setPhoto({ blob, url: URL.createObjectURL(blob) });
+    updateDrafts.set(c.id, { ...updateDrafts.get(c.id), blob });
     setPhotoErr('');
   };
   const onFile = async (e) => {
@@ -377,6 +397,7 @@ function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
     setBusy(true);
     try {
       await api(`/cases/${c.id}/updates`, { method: 'POST', body: data });
+      updateDrafts.delete(c.id);
       onClose();
       toast.show('Update posted', 'success');
       onDone();
@@ -388,7 +409,7 @@ function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
   }
 
   return (
-    <Sheet open onClose={onClose} title="Add an update"
+    <Sheet open sticky onClose={onClose} title="Add an update"
       foot={<Button block type="submit" form="update-form" busy={busy}>Post update</Button>}>
       <form id="update-form" onSubmit={handleSubmit(post)} noValidate>
         <Field label="What is happening?" error={errors.text?.message}>
@@ -427,16 +448,19 @@ function VetSheet({ c, near, busy, act, onClose }) {
   };
 
   return (
-    <Sheet open onClose={onClose} title="Which clinic?"
+    <Sheet open sticky onClose={onClose} title="Which clinic?"
       foot={<Button block type="submit" form="vet-form" busy={busy}>Save</Button>}>
-      <form id="vet-form" onSubmit={handleSubmit(save)} noValidate>
+      <form id="vet-form" onSubmit={handleSubmit(save, () => document.querySelector('#vet-form .field-error')?.scrollIntoView({ block: 'center' }))} noValidate>
+        {/* the hint and the error sit above the list, so they are on screen whatever the length of the list */}
+        {errors.pick
+          ? <p className="field-error pick-first" role="alert">Pick a clinic, or “Another clinic” and type its name.</p>
+          : <p className="sheet-text">Pick the clinic you took it to.</p>}
         {list.map((k) => (
           <Pick key={k.id} on={pick === String(k.id)} icon="🏥" title={k.name}
             sub={`${CLINIC_TYPES[k.type]}${k.distanceKm != null ? ` · ${fmtKm(k.distanceKm)}` : ''}`}
             onClick={() => setValue('pick', String(k.id), { shouldValidate: true })} />
         ))}
         <Pick on={pick === 'other'} icon="➕" title="Another clinic" onClick={() => setValue('pick', 'other', { shouldValidate: true })} />
-        {errors.pick && <p className="field-error">Pick a clinic or type its name.</p>}
         {pick === 'other' && (
           <Field label="Clinic name" error={errors.clinicOther?.message}>
             <input className="input" autoFocus maxLength={100} placeholder="e.g. Ambernath gaushala"
@@ -457,7 +481,7 @@ function SafeSheet({ c, busy, act, onClose }) {
   const { register, handleSubmit, formState: { errors } } = useForm();
   const save = (form) => act(`/cases/${c.id}/safe`, { method: 'PUT', body: { note: form.note || null } }, '💚 Marked safe', 'Thank you for helping!');
   return (
-    <Sheet open onClose={onClose} title="Is it safe now?"
+    <Sheet open sticky onClose={onClose} title="Is it safe now?"
       foot={<Button block type="submit" form="safe-form" busy={busy}>Mark safe</Button>}>
       <form id="safe-form" onSubmit={handleSubmit(save)} noValidate>
         <Field label="How is it now? (optional)" error={errors.note?.message}>
@@ -511,7 +535,7 @@ function FakeSheet({ c, busy, setBusy, onClose, onDone }) {
     }
   }
   return (
-    <Sheet open onClose={onClose} title="Report as fake?"
+    <Sheet open sticky onClose={onClose} title="Report as fake?"
       foot={(
         <>
           <Button variant="line" type="submit" form="fake-form" busy={busy}>Report</Button>
@@ -533,7 +557,7 @@ function RemoveSheet({ c, busy, act, onClose }) {
   const { register, handleSubmit, formState: { errors } } = useForm();
   const save = (form) => act(`/admin/cases/${c.id}/remove`, { method: 'PUT', body: { reason: form.reason } }, 'SOS removed', 'It is hidden from everyone. You can restore it.');
   return (
-    <Sheet open onClose={onClose} title="Remove this SOS?"
+    <Sheet open sticky onClose={onClose} title="Remove this SOS?"
       foot={(
         <>
           <Button variant="danger" type="submit" form="remove-form" busy={busy}>Remove</Button>

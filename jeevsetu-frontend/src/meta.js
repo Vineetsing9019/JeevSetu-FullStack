@@ -82,6 +82,13 @@ export const HELPLINE_KINDS = {
 };
 export const HELPLINE_ICON = { EMERGENCY: '🚨', FIRE: '🚒', FOREST: '🌳', ANIMAL_HELPLINE: '📞', NGO: '🤝' };
 
+// The two numbers that are true everywhere in India. They are part of the app itself, so the Helplines
+// page shows them at once: with no internet, and while the free server is still waking up.
+export const ALWAYS_HELPLINES = [
+  { id: 'always-112', name: 'Emergency (police, fire, ambulance)', kind: 'EMERGENCY', city: 'All India', phone: '112', demo: false },
+  { id: 'always-101', name: 'Fire brigade', kind: 'FIRE', city: 'All India', phone: '101', demo: false },
+];
+
 // A demo clinic or helpline has a made-up number (like 98XXX-00001): never show a Call button for it.
 export const isDemoPhone = (item) => item.demo || String(item.phone || '').includes('X');
 

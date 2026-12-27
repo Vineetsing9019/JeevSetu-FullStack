@@ -15,16 +15,59 @@ import { findAddress, findCity, findPlace, getBrowserLocation } from '../geo';
 import { dataUrlToBlob, shrinkImage } from '../photo';
 import { PickMap } from '../map';
 import { Camera, cameraWorks } from '../camera';
-import { AppBar, Body, Button, Field, Foot, Icon, Screen, Sheet, Thumb, UrgencyTag, useTitle } from '../ui';
+import { AppBar, Body, Button, Field, Foot, Icon, Screen, Sheet, Thumb, UrgencyTag, useTitle, whenLayersClosed } from '../ui';
 
 const TOTAL = 4;
+
+// A refresh (or the phone closing the tab for a moment) must not throw the SOS away. The answers, a pin
+// the person placed and the small photo are kept in this tab's sessionStorage until the SOS is sent or discarded.
+const DRAFT_KEY = 'js-report-draft';
+const EMPTY = { animal: '', animalOther: '', problem: '', urgency: '', note: '', address: '', landmark: '' };
+const DRAFT_MINUTES = 30; // an older draft is about another animal at another place: start fresh
+function readDraft() {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY)) || {};
+    return d.at && Date.now() - d.at < DRAFT_MINUTES * 60000 ? d : {};
+  } catch {
+    return {};
+  }
+}
+function writeDraft(part) {
+  try {
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ ...readDraft(), ...part, at: Date.now() }));
+  } catch {
+    // storage is full (a big photo): the answers were saved by an earlier, smaller write
+  }
+}
+const clearDraft = () => sessionStorage.removeItem(DRAFT_KEY);
+function blobToDataUrl(blob) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+}
+// After a Send that got no answer: is there an SOS of mine from the last 3 minutes with the same animal,
+// problem and spot (within about 30 m)? Then it was saved. null when there is none or we cannot tell.
+async function sentAlready(form, pt) {
+  try {
+    const mine = await api('/cases/my');
+    return mine.find((c) => c.animal === form.animal && c.problem === form.problem
+      && Date.now() - new Date(c.createdAt).getTime() < 180000
+      && Math.abs(c.latitude - pt.lat) < 0.0003 && Math.abs(c.longitude - pt.lng) < 0.0003) || null;
+  } catch {
+    return null;
+  }
+}
 // the fields each step checks before "Next"
 const STEP_FIELDS = [[], ['animal', 'animalOther'], ['problem', 'urgency', 'note'], ['address', 'landmark']];
 
 export default function Report() {
   useTitle('Report an animal');
   const { user } = useAuth();
-  const { viewer } = useViewer();
+  const { viewer, knowsPlace } = useViewer();
+  const [saved] = useState(readDraft); // what a refresh left behind (empty on a fresh start)
   const toast = useToast();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -32,26 +75,43 @@ export default function Report() {
   const step = Math.min(Math.max(Number(params.get('step') || 1), 1), TOTAL) - 1;
   const [discardOpen, setDiscardOpen] = useState(false);
   const urgRef = useRef(null);
-  const [photo, setPhoto] = useState(null); // { blob, url } of the small JPEG
+  // { blob, url } of the small JPEG (after a refresh: made again from the saved copy)
+  const [photo, setPhoto] = useState(() => {
+    if (!saved.photo) return null;
+    try {
+      const blob = dataUrlToBlob(saved.photo);
+      return { blob, url: URL.createObjectURL(blob) };
+    } catch {
+      return null;
+    }
+  });
   const [photoErr, setPhotoErr] = useState('');
   // The pin starts at the saved place, and moves to the real GPS spot as soon as the phone finds it.
-  const [pt, setPt] = useState(() => ({ lat: viewer.lat, lng: viewer.lng }));
+  // (After a refresh: back at the pin the person had placed.)
+  const [pt, setPt] = useState(() => saved.pin || { lat: viewer.lat, lng: viewer.lng });
   // gps.state: "finding" -> "live" (found, with accuracy in metres) or "failed"; "moved" = the person moved the pin
-  const [gps, setGps] = useState({ state: 'finding', accuracy: null });
-  const movedByHand = useRef(false);
+  const [gps, setGps] = useState({ state: saved.pin ? 'moved' : 'finding', accuracy: null });
+  const movedByHand = useRef(!!saved.pin);
+  const mapRef = useRef(null);
   const [addrBusy, setAddrBusy] = useState(false);
   const [addrMsg, setAddrMsg] = useState('');
   // the real street address under the pin (looked up a moment after the pin stops moving); null while unknown
   const [pinPlace, setPinPlace] = useState(null);
   const [pinLooking, setPinLooking] = useState(false);
   const [sendErr, setSendErr] = useState('');
+  const [pinErr, setPinErr] = useState(''); // "the pin is not a real spot yet": shown right under the map
   const fileRef = useRef(null);   // gallery: no "capture", so the phone opens the gallery
   const cameraRef = useRef(null); // camera: capture="environment" opens the back camera
   const [cam, setCam] = useState(false);
 
   const { register, handleSubmit, trigger, watch, setValue, getValues, formState: { errors, isSubmitting } } = useForm({
-    defaultValues: { animal: '', animalOther: '', problem: '', urgency: '', note: '', address: '', landmark: '' },
+    defaultValues: { ...EMPTY, ...saved.form },
   });
+  // keep the answers as they are given
+  useEffect(() => {
+    const sub = watch((values) => writeDraft({ form: values }));
+    return () => sub.unsubscribe();
+  }, [watch]);
   // register the picks (tiles and lists) so the rules run on them too
   useEffect(() => {
     register('animal', CHOOSE);
@@ -68,7 +128,7 @@ export default function Report() {
   // free the photo preview when leaving the page
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
 
-  // After a page refresh the answers are gone. If the address says step 3 but no animal is chosen, start again at step 1.
+  // The address says step 3 but no animal is chosen (an old link, or a refresh after the draft was cleared): start again at step 1.
   useEffect(() => {
     const needAnimal = step >= 2 && !getValues('animal');
     const needProblem = step >= 3 && !getValues('problem');
@@ -84,12 +144,24 @@ export default function Report() {
   const goStep = (n) => setParams(n === 0 ? {} : { step: String(n + 1) });
   const filledIn = !!photo || !!animalId || !!problemId;
   const leaveNow = () => (window.history.state?.idx > 0 ? nav(-1) : nav('/'));
-  const cancel = () => (filledIn ? setDiscardOpen(true) : nav('/'));
+  // Leave the wizard for good (SOS sent, or discarded). Each "Next" added a history entry, so we first
+  // go back over them and then swap the first Report entry for the new page. The phone's Back button
+  // then goes Home, not through empty Report steps.
+  const leave = (to, state) => {
+    clearDraft();
+    if (!step || !(window.history.state?.idx >= step)) {
+      nav(to, { replace: true, state });
+      return;
+    }
+    window.addEventListener('popstate', () => nav(to, { replace: true, state }), { once: true });
+    nav(-step);
+  };
+  const cancel = () => (filledIn ? setDiscardOpen(true) : leave('/'));
   const back = () => {
     if (step > 0 && window.history.state?.idx > 0) nav(-1);   // one step back (the step before is in the history)
     else if (step > 0) setParams(step === 1 ? {} : { step: String(step) }, { replace: true });
     else if (filledIn) setDiscardOpen(true);
-    else leaveNow();
+    else { clearDraft(); leaveNow(); }
   };
   const next = async () => {
     if (await trigger(STEP_FIELDS[step])) goStep(step + 1);
@@ -109,6 +181,7 @@ export default function Report() {
     }
     setPhoto({ blob, url: URL.createObjectURL(blob) });
     setPhotoErr('');
+    blobToDataUrl(blob).then((url) => url && writeDraft({ photo: url }));
   };
   const onFile = async (e) => {
     const file = e.target.files?.[0];
@@ -124,7 +197,7 @@ export default function Report() {
   // Ask the phone for its GPS position (high accuracy, wait at most 10 s) and put the pin there.
   // fromButton = the person tapped "Use my location", so the pin moves even if they dragged it before.
   const findMe = useCallback(async (fromButton) => {
-    setGps({ state: 'finding', accuracy: null });
+    if (fromButton || !movedByHand.current) setGps({ state: 'finding', accuracy: null });
     try {
       const p = await getBrowserLocation(10000);
       if (fromButton || !movedByHand.current) {
@@ -142,10 +215,13 @@ export default function Report() {
   // as soon as the page opens (step 1), so the GPS is ready by the "Where is it?" step
   useEffect(() => { findMe(false); }, [findMe]);
 
-  // Pin moved -> look up its address 1 s after it stops (OpenStreetMap allows 1 lookup per second; answers are cached)
+  // Pin moved -> look up its address 1 s after it stops (OpenStreetMap allows 1 lookup per second; answers are cached).
+  // Only on the "Where is it?" step, so opening the form does not send lookups nobody sees.
+  // The old address is cleared at once: the line under the map never shows the street of the previous spot.
   useEffect(() => {
-    if (pt.lat == null || pt.lng == null) return undefined;
+    if (step !== 3 || pt.lat == null || pt.lng == null) return undefined;
     let gone = false;
+    setPinPlace(null);
     setPinLooking(true);
     const t = setTimeout(async () => {
       const place = await findPlace(pt.lat, pt.lng);
@@ -155,17 +231,19 @@ export default function Report() {
       }
     }, 1000);
     return () => { gone = true; clearTimeout(t); };
-  }, [pt.lat, pt.lng]);
+  }, [step, pt.lat, pt.lng]);
 
   // dragging the pin or tapping the map
   const movePin = (p) => {
     movedByHand.current = true;
     setPt(p);
     setGps({ state: 'moved', accuracy: null });
+    setSendErr('');
+    writeDraft({ pin: p });
   };
 
   // the line under the map: says honestly where the pin is
-  const savedName = viewer.real ? 'the last place your phone found' : viewer.name;
+  const savedName = viewer.real || viewer.last ? 'the last place your phone found' : viewer.name;
   let gpsText = '';
   if (gps.state === 'finding') gpsText = 'Finding your location…';
   if (gps.state === 'live') {
@@ -174,7 +252,11 @@ export default function Report() {
       : `Your location (±${gps.accuracy} m)`;
   }
   if (gps.state === 'moved') gpsText = 'Pin placed by you';
-  if (gps.state === 'failed') gpsText = `Couldn’t get GPS — drag the pin or tap Use my location. For now the pin is at your saved place: ${savedName}.`;
+  if (gps.state === 'failed') {
+    // "your saved place" only when the person really chose one; else say plainly that it is a default
+    const where = knowsPlace ? `your saved place: ${savedName}` : `${viewer.name}, only a starting point`;
+    gpsText = `We could not find your location. Move the red pin to where the animal is, or tap Use my location. For now the pin is at ${where}.`;
+  }
 
   // Find the typed address on the map and move the pin there.
   const findTyped = async () => {
@@ -188,6 +270,8 @@ export default function Report() {
         movedByHand.current = true;
         setPt({ lat: hit.lat, lng: hit.lng });
         setGps({ state: 'moved', accuracy: null });
+        setSendErr('');
+        writeDraft({ pin: { lat: hit.lat, lng: hit.lng } });
         setAddrMsg('Pin moved to this address. Drag it if it is not exactly right.');
       } else {
         setAddrMsg('Could not find this on the map. Drag the pin to the right place. Your typed address will still be sent.');
@@ -199,16 +283,36 @@ export default function Report() {
     }
   };
 
+  // the pin became a real spot (GPS found, or placed by hand): the warning goes
+  useEffect(() => {
+    if (gps.state === 'live' || gps.state === 'moved') setPinErr('');
+  }, [gps.state]);
+
   async function send(form) {
     setSendErr('');
+    setPinErr('');
     if (pt.lat == null || pt.lng == null) {
       setSendErr('Pick the place on the map.');
       return;
     }
-    // the city of the pin (free OpenStreetMap lookup); if that fails, the user's own city
-    const city = (await findCity(pt.lat, pt.lng)) || user.city || '';
-    // no typed address -> send the address the map found under the pin
-    const sendAddress = (form.address || '').trim() || pinPlace?.full || '';
+    // The pin decides who is alerted and where helpers go, so it must be a real spot: the phone's GPS
+    // ("live") or a pin the person placed ("moved": dragged, tapped, or Find on map). Never the starting place.
+    if (gps.state !== 'live' && gps.state !== 'moved') {
+      setPinErr(gps.state === 'finding'
+        ? 'Still finding your location… Wait a moment, or move the pin to where the animal is.'
+        : 'Not sent yet: move the pin to where the animal is, or tap Use my location.');
+      mapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    // The address of THIS pin, asked now (a saved answer when the line under the map already shows it).
+    // If the lookup fails the address stays empty: better than the street of another spot.
+    // Sending never waits long for it: after 2.5 s the SOS goes without the looked-up address.
+    const soon = (promise) => Promise.race([promise, new Promise((res) => setTimeout(() => res(null), 2500))]);
+    const place = await soon(findPlace(pt.lat, pt.lng));
+    // the city of the pin; if that is unknown, the user's own city
+    // (findCity reads the answer findPlace just saved, so it asks nothing new)
+    const city = (place ? await soon(findCity(pt.lat, pt.lng)) : '') || user.city || '';
+    const sendAddress = (form.address || '').trim() || place?.full || '';
     const data = new FormData();
     data.append('animal', form.animal);
     if (form.animal === 'OTHER') data.append('animalOther', form.animalOther);
@@ -223,8 +327,15 @@ export default function Report() {
     if (photo) data.append('photo', photo.blob, 'animal.jpg');
     try {
       const res = await api('/cases', { method: 'POST', body: data });
-      nav(`/sent/${res.case.id}`, { replace: true, state: { sent: res.case, alerted: res.alerted } });
+      leave(`/sent/${res.case.id}`, { sent: res.case, alerted: res.alerted });
     } catch (e) {
+      // No answer at all (the connection dropped, or the server was too slow): the SOS may still have been
+      // saved. Look in "my SOS" before showing an error, so a second tap never makes a second SOS.
+      const saved = e.status ? null : await sentAlready(form, pt);
+      if (saved) {
+        leave(`/sent/${saved.id}`, { sent: saved });
+        return;
+      }
       setSendErr(e.message);
       toast.show('SOS not sent', 'danger', e.message);
     }
@@ -331,7 +442,9 @@ export default function Report() {
           <>
             <h2 className="q">Where is it?</h2>
             <p className="q-sub">Drag the pin or tap the map to the exact spot, or type the address.</p>
-            <PickMap value={pt} onChange={movePin} height={240} accuracy={gps.state === 'live' ? gps.accuracy : null} />
+            <div ref={mapRef}>
+              <PickMap value={pt} onChange={movePin} height={240} accuracy={gps.state === 'live' ? gps.accuracy : null} />
+            </div>
             <p className="pin-addr" role="status">
               <Icon name="pin" size={16} />
               <span>{pinLooking && !pinPlace ? 'Finding the address…' : (pinPlace?.full || 'Address not found. Type it below.')}</span>
@@ -340,6 +453,7 @@ export default function Report() {
               {gps.state === 'finding' && <span className="spinner-border spinner-border-sm" aria-hidden="true" />}
               {gpsText}
             </p>
+            {pinErr && <p className="form-error" role="alert">{pinErr}</p>}
             <Button variant="line" size="sm" icon="locate" onClick={() => findMe(true)} disabled={gps.state === 'finding'}>
               {gps.state === 'finding' ? 'Finding you…' : 'Use my location'}
             </Button>
@@ -386,7 +500,8 @@ export default function Report() {
       <Sheet open={discardOpen} onClose={() => setDiscardOpen(false)} title="Discard this SOS?"
         foot={(
           <>
-            <Button variant="line" onClick={() => { setDiscardOpen(false); nav('/', { replace: true }); }}>Discard</Button>
+            {/* the sheet closes first (its own Back step goes), then the wizard's steps are taken out of the history */}
+            <Button variant="line" onClick={() => { setDiscardOpen(false); whenLayersClosed(() => leave('/')); }}>Discard</Button>
             <Button block onClick={() => setDiscardOpen(false)}>Keep going</Button>
           </>
         )}>

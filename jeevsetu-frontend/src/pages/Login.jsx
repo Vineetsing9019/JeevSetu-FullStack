@@ -1,7 +1,7 @@
-// Log in: POST /api/auth/login, then the token is saved and the person goes to Home.
+// Log in: POST /api/auth/login, then the token is saved and the person goes to the page they wanted (else Home).
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
@@ -20,14 +20,10 @@ export default function Login() {
   const { login } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
-  const loc = useLocation();
   const [params] = useSearchParams();
   const [error, setError] = useState('');
   const [demoBusy, setDemoBusy] = useState(''); // email of the demo chip being tried
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm();
-  // after login, go back to the page that asked for it
-  const to = loc.state?.from && loc.state.from !== '/login' ? loc.state.from : '/';
-
   const busy = isSubmitting || !!demoBusy;
 
   async function signIn(form) {
@@ -36,8 +32,8 @@ export default function Login() {
     try {
       const data = await api('/auth/login', { method: 'POST', body: { email: form.email, password: form.password } });
       login(data);
+      // GuestOnly (components/Protected.jsx) now opens the page the person wanted, else Home
       toast.show('Welcome, ' + data.user.name.split(' ')[0] + '!', 'success');
-      nav(to, { replace: true });
     } catch (e) {
       if (e.data?.code === 'NOT_VERIFIED') {
         // the account is not verified yet: the server sent a new code, so go to the code screen

@@ -1,7 +1,7 @@
 // Vet clinics, nearest first, with a type filter. GET /api/clinics?lat&lng&type
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, query, useFresh } from '../api';
+import { api, query, savedFirst, useFresh } from '../api';
 import { useViewer } from '../location';
 import { CLINIC_ICON, CLINIC_TYPES } from '../meta';
 import { fmtKm } from '../geo';
@@ -31,6 +31,15 @@ export default function Clinics() {
   }, [viewer.lat, viewer.lng, type]);
   useEffect(() => { load(); }, [load]);
   useFresh(load);
+  // The server may be asleep (up to 2 minutes): show the copy saved in this browser, or the one that came
+  // with the app, when the answer is not here in half a second.
+  useEffect(() => {
+    const path = '/clinics' + query({ lat: viewer.lat, lng: viewer.lng, type });
+    const t = setTimeout(() => savedFirst(path).then((copy) => {
+      if (copy) setList((now) => now || (type ? copy.filter((k) => k.type === type) : copy));
+    }), 500);
+    return () => clearTimeout(t);
+  }, [viewer.lat, viewer.lng, type]);
 
   return (
     <Screen>
@@ -50,7 +59,7 @@ export default function Clinics() {
                   <b>{k.name}</b>
                   <small>{CLINIC_TYPES[k.type]} · {k.area}{k.open24h ? ' · Open 24x7' : ''} {k.demo && <DemoTag />}</small>
                 </span>
-                <span className="row-value">{fmtKm(k.distanceKm)}</span>
+                {k.distanceKm != null && <span className="row-value">{fmtKm(k.distanceKm)}</span>}
                 <Icon name="right" size={18} className="row-chev" />
               </Link>
             ))}

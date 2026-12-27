@@ -1,5 +1,5 @@
 // Home: one screen per role. User = report + my active SOS + help nearby. Admin = numbers + fake reports.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, query } from '../api';
 import { useAuth } from '../auth';
@@ -32,7 +32,7 @@ function useEvery30s(load) {
 function UserHome() {
   useTitle('Home');
   const { user } = useAuth();
-  const { viewer, radiusKm, setRadius } = useViewer();
+  const { viewer, radiusKm, setRadius, needsPlace } = useViewer();
   const nav = useNavigate();
   const [near, setNear] = useState(null);
   const [mine, setMine] = useState([]);
@@ -40,19 +40,22 @@ function UserHome() {
   const [error, setError] = useState('');
 
   // quiet = a background refresh: do not show the loading spinner again
+  const asked = useRef(0);
   const load = useCallback(async (quiet) => {
     if (!quiet) setError('');
+    const mine = ++asked.current;
     try {
       const [open, my, help] = await Promise.all([
         api('/cases' + query({ lat: viewer.lat, lng: viewer.lng, status: 'OPEN', radiusKm: radiusKm || undefined })),
         api('/cases/my'),
         api('/cases/helping'),
       ]);
+      if (mine !== asked.current) return; // the place or radius changed meanwhile: this answer is old
       setNear(open.filter((c) => c.reporter?.id !== user.id)); // the server already leaves out my own SOS; this is just a safety net
       setMine(my.filter((c) => ACTIVE.includes(c.status) && !c.removed));
       setHelping(help.filter((c) => c.status === 'GOING' || c.status === 'AT_VET'));
     } catch (e) {
-      if (!quiet) setError(e.message);
+      if (!quiet && mine === asked.current) setError(e.message);
     }
   }, [viewer.lat, viewer.lng, radiusKm, user.id]);
   useEvery30s(load);
@@ -87,14 +90,17 @@ function UserHome() {
           </div>
         )}
 
-        <SectionHead title="Need help near you" count={near ? near.length : null}
-          action={<Link className="link" to="/nearby">See all</Link>} />
-        {error && <LoadError message={error} onRetry={() => load()} />}
-        {!error && !near && <Loading text="Finding SOS near you…" />}
-        {near && near.length > 0 && (
+        <SectionHead title="Need help near you" count={near && !needsPlace ? near.length : null}
+          action={needsPlace ? null : <Link className="link" to="/nearby">See all</Link>} />
+        {needsPlace && (
+          <Empty emoji="📍" title="Where are you?" text="Tap “Choose your location” at the top, so we can show the animals that need help near you." />
+        )}
+        {!needsPlace && error && <LoadError message={error} onRetry={() => load()} />}
+        {!needsPlace && !error && !near && <Loading text="Finding SOS near you…" />}
+        {!needsPlace && near && near.length > 0 && (
           <div className="list">{near.slice(0, SHOW).map((c) => <CaseRow key={c.id} c={c} />)}</div>
         )}
-        {near && near.length === 0 && (
+        {!needsPlace && near && near.length === 0 && (
           <Empty emoji="🎉" title="No SOS near you"
             text={radiusKm ? `No animal within ${radiusKm} km of ${viewer.name} needs help right now.` : 'No animal needs help right now.'}>
             {radiusKm > 0 && radiusKm < 50 && <Button variant="line" onClick={() => setRadius(50)}>Look up to 50 km</Button>}

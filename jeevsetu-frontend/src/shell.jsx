@@ -45,25 +45,38 @@ export function WakingBar() {
   return (
     <div className="waking" role="status">
       <span className="spinner-border spinner-border-sm" aria-hidden="true" />
-      <span>Waking up the free server… this can take up to a minute the first time.</span>
+      <span>Starting up, please wait. This can take up to 2 minutes the first time.</span>
     </div>
   );
 }
 
 // Home header: "📍 Thane station ▾" like food-delivery apps, and the bell on the right.
+// needsPlace = a logged-in person who never chose a place (a new account): the sheet opens once by itself
+// with the title "Where are you?", and the header says "Choose your location" instead of naming a place
+// they are not at.
+let askedOnce = false;
 export function LocationHeader() {
-  const { viewer } = useViewer();
+  const { viewer, needsPlace } = useViewer();
   const { user } = useAuth();
   const { unseen } = usePulse();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (needsPlace && !askedOnce) {
+      askedOnce = true;
+      setOpen(true);
+    }
+  }, [needsPlace]);
+  let label = 'Your location';
+  if (viewer.real) label = 'Live location';
+  else if (viewer.last) label = 'Last location';
   return (
     <header className="loc-head">
       <button type="button" className="loc-btn" onClick={() => setOpen(true)}>
         <span className="loc-pin"><Icon name="pin" size={22} /></span>
         <span className="loc-text">
-          <small>{viewer.real ? 'Live location' : 'Your location'}</small>
-          <b><span className="loc-name">{viewer.name}</span><Icon name="down" size={16} stroke={2.6} /></b>
+          <small>{needsPlace ? 'Where are you?' : label}</small>
+          <b><span className="loc-name">{needsPlace ? 'Choose your location' : viewer.name}</span><Icon name="down" size={16} stroke={2.6} /></b>
         </span>
       </button>
       {user ? (
@@ -79,7 +92,7 @@ export function LocationHeader() {
 
 // Choose where you are: live GPS, or one of the demo places
 export function LocationSheet({ open, onClose }) {
-  const { viewer, setViewer, goLive } = useViewer();
+  const { viewer, setViewer, goLive, needsPlace } = useViewer();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const pickLive = async () => {
@@ -95,13 +108,14 @@ export function LocationSheet({ open, onClose }) {
     }
   };
   return (
-    <Sheet open={open} onClose={onClose} title="Choose your location">
+    <Sheet open={open} onClose={onClose} title={needsPlace ? 'Where are you?' : 'Choose your location'}>
+      {needsPlace && <p className="sheet-text">So you see the animals that need help near you, and get an alert when a new SOS comes close.</p>}
       <Pick on={viewer.real} icon={<Icon name="locate" />} title={busy ? 'Finding you…' : 'Use my live location'}
         sub="Uses your phone's GPS" onClick={pickLive} />
       {err && <p className="form-error">{err}</p>}
       <p className="sheet-label">Or pick a place</p>
       {PLACES.map((p) => (
-        <Pick key={p.id} on={!viewer.real && viewer.name === p.name} icon={<Icon name="pin" size={20} />} title={p.name}
+        <Pick key={p.id} on={!needsPlace && !viewer.real && viewer.name === p.name} icon={<Icon name="pin" size={20} />} title={p.name}
           onClick={() => { setViewer({ name: p.name, lat: p.lat, lng: p.lng, real: false }); onClose(); }} />
       ))}
     </Sheet>
