@@ -8,11 +8,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+
+import com.jeevsetu.models.User;
 
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
@@ -133,8 +134,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         boolean authStep = path(request).startsWith("/api/auth/");
         if (!authStep) {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken)) {
-                return "user:" + auth.getName();        // set by JwtTokenFilter from a valid token
+            if (auth != null && auth.getPrincipal() instanceof User user) {
+                return "user:" + user.getId();          // set by JwtTokenFilter from a valid token
             }
         }
         return "ip:" + clientIp.of(request);

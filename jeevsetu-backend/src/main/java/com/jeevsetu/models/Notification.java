@@ -8,13 +8,15 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 // Table: notifications (the bell on Home: "Priya is going to help your SOS")
+// The index answers "how many unseen notifications does this user have?" (asked every 30 seconds by each open app)
 @Entity
-@Table(name = "notifications")
+@Table(name = "notifications", indexes = { @Index(name = "idx_notif_user_seen", columnList = "user_id,seen") })
 public class Notification {
 
     @Id

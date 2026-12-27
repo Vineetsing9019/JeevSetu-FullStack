@@ -16,7 +16,9 @@ import com.jeevsetu.models.User;
 // Spring writes the SQL for these from the method names
 public interface UserRepository extends JpaRepository<User, Long> {
 
-    Optional<User> findByEmailIgnoreCase(String email);
+    // Emails are always saved in lower case (Forms.cleanEmail), so this is an exact match
+    // and the database can use the unique index on email. Pass a lower-case email.
+    Optional<User> findByEmail(String email);
 
     List<User> findByRole(Role role);
 

@@ -41,7 +41,7 @@ public class User {
     private String address;             // optional, private
 
     @Enumerated(EnumType.STRING)        // saved as the word "USER" / "ADMIN"
-    @Column(length = 10)
+    @Column(length = 10, columnDefinition = "varchar(10)")
     private Role role = Role.USER;
 
     private boolean verified;           // true after the email code is entered

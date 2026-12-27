@@ -22,7 +22,7 @@ public class Clinic {
     private String name;
 
     @Enumerated(EnumType.STRING)
-    @Column(length = 10)
+    @Column(length = 10, columnDefinition = "varchar(10)")
     private ClinicType type;
 
     @Column(length = 40)

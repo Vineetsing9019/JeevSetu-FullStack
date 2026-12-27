@@ -54,10 +54,6 @@ public class NotificationService {
 
     @Transactional
     public void markAllSeen(User user) {
-        List<Notification> unseen = notificationRepository.findByUserIdAndSeenFalse(user.getId());
-        for (Notification n : unseen) {
-            n.setSeen(true);
-        }
-        notificationRepository.saveAll(unseen);
+        notificationRepository.markAllSeen(user.getId());
     }
 }

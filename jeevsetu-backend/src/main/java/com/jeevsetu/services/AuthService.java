@@ -109,7 +109,7 @@ public class AuthService {
     // ---------- register + verify ----------
 
     public Map<String, Object> register(RegisterForm form) {
-        Optional<User> existing = userRepository.findByEmailIgnoreCase(form.email());
+        Optional<User> existing = userRepository.findByEmail(form.email());
         if (existing.isPresent() && existing.get().isVerified()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists. Please log in.");
         }
@@ -157,7 +157,7 @@ public class AuthService {
     }
 
     public AuthResponse verifyEmail(VerifyForm form) {
-        User user = userRepository.findByEmailIgnoreCase(form.email())
+        User user = userRepository.findByEmail(form.email())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Wrong or expired code."));
 
         otpService.checkCode(user.getEmail(), OtpService.VERIFY_EMAIL, form.code());
@@ -180,7 +180,7 @@ public class AuthService {
         if (!wantsVerify) {
             stopResetOnDemo();      // a reset code is never shown on screen
         }
-        Optional<User> found = userRepository.findByEmailIgnoreCase(form.email());
+        Optional<User> found = userRepository.findByEmail(form.email());
         String code = null;
         if (found.isPresent()) {
             User user = found.get();
@@ -212,7 +212,7 @@ public class AuthService {
 
     // ip = the address the request came from (ClientIp), used to count wrong passwords
     public AuthResponse login(LoginForm form, String ip) {
-        Optional<User> found = userRepository.findByEmailIgnoreCase(form.email());
+        Optional<User> found = userRepository.findByEmail(form.email());
 
         // the same message for "no such email" and "wrong password"
         if (found.isEmpty()) {
@@ -268,7 +268,7 @@ public class AuthService {
 
     public Map<String, Object> forgotPassword(EmailForm form) {
         stopResetOnDemo();      // the same answer for every email, so it tells nobody who has an account
-        Optional<User> found = userRepository.findByEmailIgnoreCase(form.email());
+        Optional<User> found = userRepository.findByEmail(form.email());
         if (found.isPresent()) {
             sendCodeQuietly(found.get(), OtpService.RESET_PASSWORD);
         }
@@ -278,7 +278,7 @@ public class AuthService {
 
     public Map<String, Object> resetPassword(ResetForm form) {
         stopResetOnDemo();
-        User user = userRepository.findByEmailIgnoreCase(form.email())
+        User user = userRepository.findByEmail(form.email())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Wrong or expired code."));
 
         otpService.checkCode(user.getEmail(), OtpService.RESET_PASSWORD, form.code());

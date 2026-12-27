@@ -17,12 +17,11 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 // Table: rescue_cases (one row = one SOS about an animal that needs help)
-// Indexes: lists filter on removed + status, "near me" filters on latitude + longitude,
-// and a photo is checked by its photoId
+// Indexes: every list and count filters on removed + status and then on the place (latitude, longitude),
+// so one index answers "active SOS near me"; a photo is checked by its photoId
 @Entity
 @Table(name = "rescue_cases", indexes = {
-        @Index(name = "idx_cases_removed_status", columnList = "removed,status"),
-        @Index(name = "idx_cases_place", columnList = "latitude,longitude"),
+        @Index(name = "idx_cases_near", columnList = "removed,status,latitude,longitude"),
         @Index(name = "idx_cases_photo", columnList = "photoId") })
 public class RescueCase {
 
@@ -35,23 +34,25 @@ public class RescueCase {
     @Version
     private long version;
 
+    // Every enum is saved as plain text (varchar), not as MySQL's own ENUM type.
+    // With ENUM, adding a new value later (say Animal.RABBIT) would need a table change on an existing database.
     @Enumerated(EnumType.STRING)
-    @Column(length = 10)
+    @Column(length = 10, columnDefinition = "varchar(10)")
     private Animal animal;
 
     @Column(length = 40)
     private String animalOther;             // typed name when animal = OTHER (e.g. "Snake")
 
     @Enumerated(EnumType.STRING)
-    @Column(length = 12)
+    @Column(length = 12, columnDefinition = "varchar(12)")
     private Problem problem;
 
     @Enumerated(EnumType.STRING)
-    @Column(length = 10)
+    @Column(length = 10, columnDefinition = "varchar(10)")
     private Urgency urgency;
 
     @Enumerated(EnumType.STRING)
-    @Column(length = 8)
+    @Column(length = 8, columnDefinition = "varchar(8)")
     private CaseStatus status = CaseStatus.OPEN;
 
     @Column(length = 300)

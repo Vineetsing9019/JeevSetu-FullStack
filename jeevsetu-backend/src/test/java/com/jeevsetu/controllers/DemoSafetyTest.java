@@ -143,7 +143,7 @@ class DemoSafetyTest {
     @DisplayName("demo admin can't block sample accounts or change sample clinics / helplines (403)")
     void sampleDataProtected() throws Exception {
         String admin = login("vineet@gmail.com", "Vineet@123");
-        long amitId = userRepository.findByEmailIgnoreCase("amit@gmail.com").orElseThrow().getId();
+        long amitId = userRepository.findByEmail("amit@gmail.com").orElseThrow().getId();
         long clinicId = clinicRepository.findAll().get(0).getId();
         long helplineId = helplineRepository.findAll().get(0).getId();
         String message = "Not allowed on the public demo, so the next visitor sees the same data.";
@@ -202,7 +202,7 @@ class DemoSafetyTest {
         long casesBefore = caseRepository.count();
         demoData.nightlyReset();
         assertThat(DemoData.ready).isTrue();
-        assertThat(userRepository.findByEmailIgnoreCase("visitor@gmail.com")).isEmpty();
+        assertThat(userRepository.findByEmail("visitor@gmail.com")).isEmpty();
         assertThat(userRepository.count()).isEqualTo(10);
         assertThat(caseRepository.count()).isEqualTo(casesBefore);
         assertThat(clinicRepository.count()).isEqualTo(15);

@@ -22,7 +22,7 @@ public class Helpline {
     private String name;
 
     @Enumerated(EnumType.STRING)
-    @Column(length = 16)
+    @Column(length = 16, columnDefinition = "varchar(16)")
     private HelplineKind kind;
 
     @Column(length = 40)

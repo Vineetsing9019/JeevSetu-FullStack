@@ -39,7 +39,7 @@ public class CaseUpdate {
     private Long photoId;               // optional photo (plain id, no JPA link)
 
     @Enumerated(EnumType.STRING)
-    @Column(length = 6)
+    @Column(length = 6, columnDefinition = "varchar(6)")
     private UpdateType type = UpdateType.UPDATE;
 
     private boolean demo;               // sample data (DemoData): can't be deleted on the public demo
