@@ -1,0 +1,29 @@
+version: 2
+updates:
+  # Backend Java libraries (Maven)
+  - package-ecosystem: "maven"
+    directory: "/jeevsetu-backend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      backend:
+        patterns:
+          - "*"
+
+  # Front-end libraries (npm)
+  - package-ecosystem: "npm"
+    directory: "/jeevsetu-frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      frontend:
+        patterns:
+          - "*"
+
+  # GitHub Actions used by the CI workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

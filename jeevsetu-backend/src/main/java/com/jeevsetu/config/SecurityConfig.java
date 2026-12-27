@@ -8,8 +8,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -42,6 +44,13 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            // Safe-by-default response headers (browsers never downgrade to http, no sniffing, no framing)
+            .headers(headers -> headers
+                .contentTypeOptions(Customizer.withDefaults())                 // X-Content-Type-Options: nosniff
+                .frameOptions(frame -> frame.deny())                           // X-Frame-Options: DENY (no clickjacking)
+                .httpStrictTransportSecurity(hsts -> hsts                       // HSTS (only sent over https, so localhost is unaffected)
+                        .includeSubDomains(true).maxAgeInSeconds(31536000))
+                .referrerPolicy(ref -> ref.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
             .authorizeHttpRequests(auth -> auth
                 // "my SOS" and "I'm helping" need a login (must come before the open /api/cases/{id} rule)
                 .requestMatchers(HttpMethod.GET, "/api/cases/my", "/api/cases/helping").authenticated()
