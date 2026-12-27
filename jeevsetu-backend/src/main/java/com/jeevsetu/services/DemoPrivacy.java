@@ -40,7 +40,7 @@ public class DemoPrivacy {
     // the city stays (it is not private); the exact place and the address are hidden
     public static AdminUserDto mask(AdminUserDto u) {
         return new AdminUserDto(u.id(), name(u.name()), email(u.email()), phone(u.phone()), u.city(), hidden(u.address()),
-                u.role(), null, null, hidden(u.locationName()), u.active(), u.createdAt(), u.reports(), u.helped());
+                u.role(), null, null, hidden(u.locationName()), u.active(), u.createdAt(), u.reports(), u.helped(), u.verified());
     }
 
     public static UserDto mask(UserDto u) {

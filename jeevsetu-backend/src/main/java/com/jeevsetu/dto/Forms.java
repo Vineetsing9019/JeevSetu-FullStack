@@ -13,13 +13,15 @@ import jakarta.validation.constraints.Size;
 public class Forms {
 
     // ---------- the rules (regular expressions) ----------
-    public static final String NAME = "^[A-Za-z][A-Za-z .]{1,39}$";
-    public static final String CITY = "^[A-Za-z][A-Za-z .]{1,39}$";
+    // \p{L} = a letter of ANY language (English, Marathi, Hindi ...), \p{M} = the marks that join to a letter
+    // (the matras in "विनीत"). So names and cities can be typed in Devanagari too. Also allowed: space . ' ’ -
+    public static final String NAME = "^[\\p{L}\\p{M}][\\p{L}\\p{M} .'’-]{1,39}$";
+    public static final String CITY = "^[\\p{L}\\p{M}][\\p{L}\\p{M} .'’-]{1,39}$";
     public static final String EMAIL = "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$";
     public static final String PHONE = "^[6-9][0-9]{9}$";
     public static final String PASSWORD = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{8,20}$";
     public static final String CODE = "^\\d{6}$";
-    public static final String ANIMAL_OTHER = "^[A-Za-z][A-Za-z ]{1,39}$";
+    public static final String ANIMAL_OTHER = "^[\\p{L}\\p{M}][\\p{L}\\p{M} -]{1,39}$";
     // digits, +, - and spaces, 3-16 long, with at least 3 digits in it (so "- - -" is not a phone number)
     public static final String CLINIC_PHONE = "^(?=(?:.*\\d){3})[0-9+\\- ]{3,16}$";
 

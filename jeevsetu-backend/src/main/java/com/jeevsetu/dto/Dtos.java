@@ -19,7 +19,8 @@ public class Dtos {
     public record AdminUserDto(
             Long id, String name, String email, String phone, String city, String address,
             String role, Double latitude, Double longitude, String locationName,
-            boolean active, LocalDateTime createdAt, int reports, int helped) {
+            boolean active, LocalDateTime createdAt, int reports, int helped,
+            boolean verified) {     // false = signed up but never entered the email code
     }
 
     // 2.2 The only user data shown on public screens: id and name
@@ -85,7 +86,9 @@ public class Dtos {
     }
 
     // 2.7
-    public record NotificationDto(Long id, String message, String link, boolean seen, LocalDateTime createdAt) {
+    // caseStatus = the status NOW of the SOS this notification opens (OPEN, GOING ...), or null when it links to no SOS
+    public record NotificationDto(Long id, String message, String link, boolean seen, LocalDateTime createdAt,
+            String caseStatus) {
     }
 
     // 2.8 Sent after login / verify

@@ -347,7 +347,9 @@ public class CaseService {
         return new SentDto(mapper.caseDto(c, me, null, null), alerted, similarId);
     }
 
-    // Tells the people whose saved place is within 10 km of the SOS: "<start><title> (x km)".
+    // Tells the people whose saved place is within 10 km of the SOS:
+    // "<start><title> · <Emergency / Needs help>, <landmark, city> (x km)", e.g.
+    // "New SOS near you: Dog · Bleeding · Emergency, Near Talao Pali, Thane (1.2 km)".
     // Not the reporter and not "skip" (the helper who just left). Returns how many people were told.
     //  1) the database gives only [id, latitude, longitude] of the users inside a box around the SOS
     //  2) the exact km is checked here, the nearest come first, and at most ALERT_MAX people are told
@@ -366,11 +368,18 @@ public class CaseService {
             }
         }
         near.sort((x, y) -> Double.compare(x[1], y[1]));    // the nearest first
+        // what and where, so the alert can be judged without opening it
+        String what = start + c.getTitle() + " · " + (c.getUrgency() == Urgency.EMERGENCY ? "Emergency" : "Needs help");
+        String place = c.getLandmark() != null && c.getCity() != null ? c.getLandmark() + ", " + c.getCity()
+                : c.getLandmark() != null ? c.getLandmark() : c.getCity();
+        if (place != null) {
+            what = what + ", " + place;
+        }
         List<Long> ids = new ArrayList<>();
         List<String> messages = new ArrayList<>();
         for (int i = 0; i < near.size() && i < ALERT_MAX; i++) {
             ids.add((long) near.get(i)[0]);
-            messages.add(start + c.getTitle() + " (" + GeoUtil.round1(near.get(i)[1]) + " km)");
+            messages.add(what + " (" + GeoUtil.round1(near.get(i)[1]) + " km)");
         }
         notificationService.notifyMany(ids, messages, link(c));
         return ids.size();

@@ -218,7 +218,9 @@ class CaseRulesTest {
         mvc.perform(put("/api/cases/{id}/release", id).header("Authorization", helper)).andExpect(status().isOk());
         assertThat(unseen(neighbour)).isEqualTo(afterNew + 1);
         mvc.perform(get("/api/notifications").header("Authorization", neighbour))
-                .andExpect(jsonPath("$[0].message").value("Needs a helper again: Dog · Bleeding (0.2 km)"));
+                .andExpect(jsonPath("$[0].message").value("Needs a helper again: Dog · Bleeding · Emergency, Thane (0.2 km)"))
+                .andExpect(jsonPath("$[0].caseStatus").value("OPEN"))                   // the status of that SOS right now
+                .andExpect(jsonPath("$[?(@.link == '/profile')].caseStatus").value(org.hamcrest.Matchers.contains((Object) null)));
 
         // a second go-and-leave on the same SOS does not alert everyone again
         mvc.perform(put("/api/cases/{id}/help", id).header("Authorization", helper)).andExpect(status().isOk());
@@ -329,7 +331,19 @@ class CaseRulesTest {
         // on the public demo a real person can't be found by email (it is hidden there), only by name
         newAccount("Hidden Person", "find.me.by.mail@example.com", "9811111130");
         mvc.perform(get("/api/admin/users?q=find.me.by.mail").header("Authorization", admin)).andExpect(jsonPath("$.length()").value(0));
-        mvc.perform(get("/api/admin/users?q=hidden per").header("Authorization", admin)).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get("/api/admin/users?q=hidden per").header("Authorization", admin)).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].verified").value(true));
+        // by phone: a sample account by a part of its number; a real person on the demo only by the whole number
+        mvc.perform(get("/api/admin/users?q=9000000002").header("Authorization", admin)).andExpect(jsonPath("$[0].name").value("Amit Shah"));
+        mvc.perform(get("/api/admin/users?q=00000002").header("Authorization", admin)).andExpect(jsonPath("$[0].name").value("Amit Shah"));
+        mvc.perform(get("/api/admin/users?q=9811111130").header("Authorization", admin)).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].phone").value("98•••••130"));
+        mvc.perform(get("/api/admin/users?q=98111111").header("Authorization", admin))
+                .andExpect(jsonPath("$[?(@.name == 'Hidden P.')]").isEmpty());
+        // someone who signed up but never entered the code is listed as not verified
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(json("name", "Never Verified",
+                "email", "never.verified@example.com", "phone", "9811111140", "city", "Thane", "password", "Rahul@123"))).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/users?q=never ver").header("Authorization", admin)).andExpect(jsonPath("$[0].verified").value(false));
     }
 
     @Test
@@ -367,7 +381,9 @@ class CaseRulesTest {
         mvc.perform(get(url + "?size=thumb").header("If-None-Match", small.getHeader("ETag"))).andExpect(status().isNotFound());
         mvc.perform(get(url).header("Authorization", reporter)).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"));
-        mvc.perform(put("/api/admin/cases/{id}/restore", id).header("Authorization", admin)).andExpect(status().isOk());
+        // restore: live again, and the reason it was once removed is kept as history
+        mvc.perform(put("/api/admin/cases/{id}/restore", id).header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.removed").value(false)).andExpect(jsonPath("$.removedReason").value("testing photos"));
         mvc.perform(get(url)).andExpect(status().isOk());
     }
 

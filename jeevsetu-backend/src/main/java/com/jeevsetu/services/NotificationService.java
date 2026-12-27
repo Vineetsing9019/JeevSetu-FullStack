@@ -3,7 +3,9 @@ package com.jeevsetu.services;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,6 +17,7 @@ import com.jeevsetu.models.Notification;
 import com.jeevsetu.models.Role;
 import com.jeevsetu.models.User;
 import com.jeevsetu.repositories.NotificationRepository;
+import com.jeevsetu.repositories.RescueCaseRepository;
 import com.jeevsetu.repositories.UserRepository;
 
 // The bell: small in-app messages. React asks for the count every 30 seconds (no push service).
@@ -29,6 +32,9 @@ public class NotificationService {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private RescueCaseRepository caseRepository;
 
     public void notify(User user, String message, String link) {
         if (user == null) {
@@ -71,12 +77,41 @@ public class NotificationService {
         }
     }
 
+    // The newest 50, each with the status NOW of the SOS it opens (so the bell can show "Safe" on an old alert).
+    // The statuses of all those SOS are read with one query.
     public List<NotificationDto> list(User user) {
+        List<Notification> newest = notificationRepository.findTop50ByUserIdOrderByIdDesc(user.getId());
+        List<Long> caseIds = new ArrayList<>();
+        for (Notification n : newest) {
+            Long id = caseId(n.getLink());
+            if (id != null && !caseIds.contains(id)) {
+                caseIds.add(id);
+            }
+        }
+        Map<Long, String> statusById = new HashMap<>();
+        if (!caseIds.isEmpty()) {
+            for (Object[] row : caseRepository.findStatusByIds(caseIds)) {
+                statusById.put((Long) row[0], row[1].toString());
+            }
+        }
         List<NotificationDto> result = new ArrayList<>();
-        for (Notification n : notificationRepository.findTop50ByUserIdOrderByIdDesc(user.getId())) {
-            result.add(new NotificationDto(n.getId(), n.getMessage(), n.getLink(), n.isSeen(), n.getCreatedAt()));
+        for (Notification n : newest) {
+            result.add(new NotificationDto(n.getId(), n.getMessage(), n.getLink(), n.isSeen(), n.getCreatedAt(),
+                    statusById.get(caseId(n.getLink()))));
         }
         return result;
+    }
+
+    // "/case/42" -> 42; any other link -> null
+    static Long caseId(String link) {
+        if (link == null || !link.startsWith("/case/")) {
+            return null;
+        }
+        try {
+            return Long.valueOf(link.substring("/case/".length()));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     public long countUnseen(User user) {

@@ -23,12 +23,16 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findByRole(Role role);
 
-    // Admin's users list, one page at a time, searched by the database. q = "%text%" in lower case ("%" = everyone).
-    // The name always counts. The email counts only when emailToo is true or the account is a sample one:
-    // on the public demo real people's emails are hidden, so they must not be findable by email either.
+    // Admin's users list, one page at a time, searched by the database.
+    // q = "%text%" in lower case ("%%" = everyone), typed = the text itself.
+    // The name always counts. A part of the email or phone counts only when allDetails is true or the account
+    // is a sample one: on the public demo real people's email and phone are hidden, so they must not be
+    // findable piece by piece. A whole phone number always finds its owner.
     @Query("select u from User u where lower(u.name) like :q"
-            + " or (lower(u.email) like :q and (:emailToo = true or u.demoAccount = true)) order by u.id")
-    List<User> searchForAdmin(@Param("q") String q, @Param("emailToo") boolean emailToo, Pageable page);
+            + " or ((lower(u.email) like :q or u.phone like :q) and (:allDetails = true or u.demoAccount = true))"
+            + " or u.phone = :typed order by u.id")
+    List<User> searchForAdmin(@Param("q") String q, @Param("typed") String typed,
+            @Param("allDetails") boolean allDetails, Pageable page);
 
     long countByActiveFalse();
 

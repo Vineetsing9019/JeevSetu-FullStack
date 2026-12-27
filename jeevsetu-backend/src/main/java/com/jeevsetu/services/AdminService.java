@@ -166,7 +166,7 @@ public class AdminService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This SOS is not removed.");
         }
         c.setRemoved(false);
-        c.setRemovedReason(null);
+        // removedReason is kept: it is the history of why the SOS was hidden once (removed = false says it is live)
         photoService.setHidden(c, false);
         c.setReviewed(true);        // checked by the admin: not back in the fake list
         notificationService.notify(c.getReporter(), "Your " + c.getTitle() + " SOS is visible again.", "/case/" + c.getId());
@@ -183,13 +183,14 @@ public class AdminService {
         return map;
     }
 
-    // users list with search (name or email contains q), one page at a time, searched by the database.
+    // users list with search (name, email or phone contains q), one page at a time, searched by the database.
     // The "reported" and "helped" numbers come from 2 GROUP BY queries for the users on this page only.
-    // On the public demo, real people's details are partly hidden (DemoPrivacy) and found by name only.
+    // On the public demo, real people's details are partly hidden (DemoPrivacy): they are found by name,
+    // or by their whole phone number (a part of a number does not match, or it could be guessed digit by digit).
     @Transactional(readOnly = true)
     public List<AdminUserDto> users(String q, Integer page, Integer size) {
-        String search = "%" + (q == null ? "" : q.trim().toLowerCase()) + "%";
-        List<User> users = userRepository.searchForAdmin(search, !publicDemo, CaseService.pageOf(page, size));
+        String typed = q == null ? "" : q.trim().toLowerCase();
+        List<User> users = userRepository.searchForAdmin("%" + typed + "%", typed, !publicDemo, CaseService.pageOf(page, size));
         List<Long> ids = new ArrayList<>();
         for (User u : users) {
             ids.add(u.getId());
@@ -202,7 +203,7 @@ public class AdminService {
             int helped = helpsByUser.getOrDefault(u.getId(), 0L).intValue();
             AdminUserDto dto = new AdminUserDto(u.getId(), u.getName(), u.getEmail(), u.getPhone(), u.getCity(), u.getAddress(),
                     u.getRole().name(), u.getLatitude(), u.getLongitude(), u.getLocationName(),
-                    u.isActive(), u.getCreatedAt(), reports, helped);
+                    u.isActive(), u.getCreatedAt(), reports, helped, u.isVerified());
             result.add(hideDetails(u) ? DemoPrivacy.mask(dto) : dto);
         }
         return result;

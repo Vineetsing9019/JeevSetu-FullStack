@@ -123,6 +123,21 @@ class EdgeCasesTest {
     }
 
     @Test
+    @DisplayName("names and cities in Marathi / Hindi and names like O'Brien or Anne-Marie are accepted; digits are not")
+    void namesInAnyLanguage() throws Exception {
+        String ok = "{\"name\":\"विनीत गिरासे\",\"email\":\"marathi.name@example.com\",\"phone\":\"9822222202\",\"city\":\"ठाणे\",\"password\":\"Meera@123\"}";
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(ok)).andExpect(status().isOk());
+        String latin = "{\"name\":\"Anne-Marie O'Brien\",\"email\":\"latin.name@example.com\",\"phone\":\"9822222203\",\"city\":\"Navi Mumbai\",\"password\":\"Meera@123\"}";
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(latin)).andExpect(status().isOk());
+        String digits = "{\"name\":\"Rahul123\",\"email\":\"digits.name@example.com\",\"phone\":\"9822222204\",\"city\":\"Thane\",\"password\":\"Meera@123\"}";
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(digits)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Name must be 2-40 letters."));
+        assertThat("साप").matches(com.jeevsetu.dto.Forms.ANIMAL_OTHER);
+        assertThat("Guinea-fowl").matches(com.jeevsetu.dto.Forms.ANIMAL_OTHER);
+        assertThat("Dog2").doesNotMatch(com.jeevsetu.dto.Forms.ANIMAL_OTHER);
+    }
+
+    @Test
     @DisplayName("a helpline phone with no digits is refused (400) and the same helpline twice is refused (409)")
     void phoneNeedsDigitsAndNoDuplicates() throws Exception {
         String admin = adminToken();

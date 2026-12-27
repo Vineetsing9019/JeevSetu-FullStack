@@ -79,6 +79,10 @@ public interface RescueCaseRepository extends JpaRepository<RescueCase, Long> {
     @Query("select c.helper.id, count(c) from RescueCase c where c.helper.id in :userIds group by c.helper.id")
     List<Object[]> countHelpsPerUser(@Param("userIds") List<Long> userIds);
 
+    // rows of [id, status] for these SOS (the bell shows the status of the SOS each notification opens)
+    @Query("select c.id, c.status from RescueCase c where c.id in :ids")
+    List<Object[]> findStatusByIds(@Param("ids") List<Long> ids);
+
     // admin "All SOS": hidden ones too, filtered and sorted by the database, one page at a time.
     // removedValues = [true], [false] or both.
     @EntityGraph(attributePaths = { "reporter", "helper", "clinic" })

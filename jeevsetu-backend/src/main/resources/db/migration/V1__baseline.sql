@@ -9,6 +9,8 @@
 -- Flyway is NOT run through this file: it is taken as "version 1" (spring.flyway.baseline-on-migrate)
 -- and V2 then brings it up to date.
 --
+-- CHARSET=utf8mb4 on every table: text in any language is saved correctly
+-- (names and cities may be typed in Marathi or Hindi, see Forms.NAME).
 -- bit(1) = true / false.  datetime(6) = date and time.  The FK... and UK... names are the ones Hibernate gives.
 
 -- People who can log in
