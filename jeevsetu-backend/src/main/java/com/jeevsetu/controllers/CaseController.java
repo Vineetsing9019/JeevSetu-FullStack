@@ -46,14 +46,17 @@ public class CaseController {
 
     // ---------- reading (public) ----------
 
-    @Operation(summary = "List SOS, nearest first when lat/lng are given")
+    // page = 0, 1, 2 ... (default 0), size = rows per page (default 50, at most 100)
+    @Operation(summary = "List SOS, nearest first when lat/lng are given. One page at a time: page (from 0), size (default 50, max 100)")
     @GetMapping("/api/cases")
     public List<CaseDto> list(@RequestParam(required = false) Double lat,
                               @RequestParam(required = false) Double lng,
                               @RequestParam(required = false) String status,
                               @RequestParam(required = false) Double radiusKm,
-                              @RequestParam(required = false) String animal) {
-        return caseService.list(currentUser.getOrNull(), lat, lng, status, radiusKm, animal);
+                              @RequestParam(required = false) String animal,
+                              @RequestParam(required = false) Integer page,
+                              @RequestParam(required = false) Integer size) {
+        return caseService.list(currentUser.getOrNull(), lat, lng, status, radiusKm, animal, page, size);
     }
 
     @Operation(summary = "SOS count per status")

@@ -57,17 +57,21 @@ public class AdminController {
 
     // ---------- SOS ----------
 
-    @Operation(summary = "All SOS, filter by status or removed")
+    // every admin list comes one page at a time: page = 0, 1, 2 ... (default 0), size (default 50, at most 100)
+    @Operation(summary = "All SOS, filter by status or removed. Paged: page (from 0), size (default 50, max 100)")
     @GetMapping("/cases")
     public List<CaseDto> cases(@RequestParam(required = false) String status,
-                               @RequestParam(required = false) String removed) {
-        return adminService.cases(currentUser.get(), status, removed);
+                               @RequestParam(required = false) String removed,
+                               @RequestParam(required = false) Integer page,
+                               @RequestParam(required = false) Integer size) {
+        return adminService.cases(currentUser.get(), status, removed, page, size);
     }
 
-    @Operation(summary = "SOS reported as fake")
+    @Operation(summary = "SOS reported as fake, most reports first. Paged: page, size")
     @GetMapping("/cases/flagged")
-    public List<CaseDto> flagged() {
-        return adminService.flagged(currentUser.get());
+    public List<CaseDto> flagged(@RequestParam(required = false) Integer page,
+                                 @RequestParam(required = false) Integer size) {
+        return adminService.flagged(currentUser.get(), page, size);
     }
 
     @Operation(summary = "Fake reports on one SOS")
@@ -96,10 +100,12 @@ public class AdminController {
 
     // ---------- users ----------
 
-    @Operation(summary = "List users")
+    @Operation(summary = "List users, search by name or email (q). Paged: page, size")
     @GetMapping("/users")
-    public List<AdminUserDto> users(@RequestParam(required = false) String q) {
-        return adminService.users(q);
+    public List<AdminUserDto> users(@RequestParam(required = false) String q,
+                                    @RequestParam(required = false) Integer page,
+                                    @RequestParam(required = false) Integer size) {
+        return adminService.users(q, page, size);
     }
 
     @Operation(summary = "Block or unblock a user")

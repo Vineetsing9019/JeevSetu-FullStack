@@ -3,6 +3,7 @@ package com.jeevsetu.repositories;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -22,7 +23,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findByRole(Role role);
 
-    List<User> findAllByOrderByIdAsc();
+    // Admin's users list, one page at a time, searched by the database. q = "%text%" in lower case ("%" = everyone).
+    // The name always counts. The email counts only when emailToo is true or the account is a sample one:
+    // on the public demo real people's emails are hidden, so they must not be findable by email either.
+    @Query("select u from User u where lower(u.name) like :q"
+            + " or (lower(u.email) like :q and (:emailToo = true or u.demoAccount = true)) order by u.id")
+    List<User> searchForAdmin(@Param("q") String q, @Param("emailToo") boolean emailToo, Pageable page);
 
     long countByActiveFalse();
 

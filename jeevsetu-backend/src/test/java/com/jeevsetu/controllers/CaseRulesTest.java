@@ -268,6 +268,69 @@ class CaseRulesTest {
     }
 
     @Test
+    @DisplayName("lists come one page at a time (default 50, at most 100) and the numbers on the tabs match the list")
+    void listsArePagedAndCountsMatch() throws Exception {
+        String near = "lat=19.186&lng=72.975&radiusKm=25";
+        // page size and the next page
+        String firstTwo = mvc.perform(get("/api/cases?" + near + "&size=2")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2)).andReturn().getResponse().getContentAsString();
+        String third = mvc.perform(get("/api/cases?" + near + "&size=2&page=1")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat((Integer) JsonPath.read(third, "$[0].id")).isNotIn((Integer) JsonPath.read(firstTwo, "$[0].id"),
+                (Integer) JsonPath.read(firstTwo, "$[1].id"));
+        // nearest first inside the same urgency: the distances never go down
+        String all = mvc.perform(get("/api/cases?" + near + "&size=100")).andReturn().getResponse().getContentAsString();
+        java.util.List<String> urgency = JsonPath.read(all, "$[*].urgency");
+        java.util.List<Double> km = JsonPath.read(all, "$[*].distanceKm");
+        for (int i = 1; i < km.size(); i++) {
+            if (urgency.get(i).equals(urgency.get(i - 1))) {
+                assertThat(km.get(i)).isGreaterThanOrEqualTo(km.get(i - 1));
+            } else {
+                assertThat(urgency.get(i - 1)).isEqualTo("EMERGENCY");      // emergencies come first
+            }
+            assertThat(km.get(i)).isLessThanOrEqualTo(25.0);
+        }
+        // a size over 100 is cut to 100, a wrong page is 400
+        mvc.perform(get("/api/cases?status=ALL&size=5000")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(org.hamcrest.Matchers.lessThanOrEqualTo(100)));
+        mvc.perform(get("/api/cases?page=-1")).andExpect(status().isBadRequest());
+
+        // the tab numbers (counted by the database) are the sizes of the lists
+        String counts = mvc.perform(get("/api/cases/counts?" + near)).andReturn().getResponse().getContentAsString();
+        for (String[] pair : new String[][] { { "OPEN", "open" }, { "GOING", "going" }, { "AT_VET", "atVet" }, { "SAFE", "safe" }, { "CLOSED", "closed" } }) {
+            String list = mvc.perform(get("/api/cases?" + near + "&size=100&status=" + pair[0])).andReturn().getResponse().getContentAsString();
+            assertThat(((java.util.List<?>) JsonPath.read(list, "$")).size())
+                    .isEqualTo(((Number) JsonPath.read(counts, "$." + pair[1])).intValue());
+        }
+        // my own SOS are not in my Nearby list or numbers, but a guest sees them
+        String amit = login("amit@gmail.com", "Amit@123");
+        String mine = mvc.perform(get("/api/cases?status=ALL&size=100").header("Authorization", amit)).andReturn().getResponse().getContentAsString();
+        assertThat((java.util.List<String>) JsonPath.read(mine, "$[*].reporter.name")).doesNotContain("Amit Shah");
+    }
+
+    @Test
+    @DisplayName("admin lists are paged and filtered by the database: All SOS, Reported as fake, Users search")
+    void adminListsArePaged() throws Exception {
+        String admin = login(ADMIN, "Vineet@123");
+        mvc.perform(get("/api/admin/cases?size=3").header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3));
+        mvc.perform(get("/api/admin/cases?status=SAFE&removed=false&size=100").header("Authorization", admin))
+                .andExpect(jsonPath("$[*].status").value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is("SAFE"))))
+                .andExpect(jsonPath("$[*].removed").value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(false))));
+        String flagged = mvc.perform(get("/api/admin/cases/flagged").header("Authorization", admin)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        java.util.List<Integer> flags = JsonPath.read(flagged, "$[*].flagCount");
+        assertThat(flags).isNotEmpty().isSortedAccordingTo(java.util.Comparator.reverseOrder());
+        mvc.perform(get("/api/admin/users?q=AMIT").header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value("Amit Shah")).andExpect(jsonPath("$[0].reports").isNumber());
+        mvc.perform(get("/api/admin/users?size=2&page=1").header("Authorization", admin)).andExpect(jsonPath("$.length()").value(2));
+        // on the public demo a real person can't be found by email (it is hidden there), only by name
+        newAccount("Hidden Person", "find.me.by.mail@example.com", "9811111130");
+        mvc.perform(get("/api/admin/users?q=find.me.by.mail").header("Authorization", admin)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/admin/users?q=hidden per").header("Authorization", admin)).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
     @DisplayName("on the public demo the admin can't remove or keep a sample SOS (403), but can remove a visitor's SOS")
     void sampleSosProtectedOnDemo() throws Exception {
         String admin = login(ADMIN, "Vineet@123");

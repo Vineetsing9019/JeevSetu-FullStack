@@ -8,6 +8,9 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -68,18 +71,14 @@ public class AdminService {
         }
     }
 
-    // flagged = not removed, at least one flag, and the admin has not checked it yet
-    private boolean isFlagged(RescueCase c) {
-        return !c.isRemoved() && c.getFlagCount() > 0 && !c.isReviewed();
-    }
-
-    // the admin's numbers: each one is a SQL COUNT, so no SOS rows are loaded
+    // the admin's numbers: counted by the database (one GROUP BY for the statuses), so no SOS rows are loaded
     public Map<String, Long> stats() {
+        Map<CaseStatus, Long> perStatus = CaseService.perStatus(caseRepository.countByStatus(-1L));
         Map<String, Long> body = new LinkedHashMap<>();
-        body.put("needHelp", caseRepository.countByRemovedFalseAndStatus(CaseStatus.OPEN));
-        body.put("beingHelped", caseRepository.countByRemovedFalseAndStatusIn(List.of(CaseStatus.GOING, CaseStatus.AT_VET)));
-        body.put("safe", caseRepository.countByRemovedFalseAndStatus(CaseStatus.SAFE));
-        body.put("closed", caseRepository.countByRemovedFalseAndStatus(CaseStatus.CLOSED));
+        body.put("needHelp", perStatus.get(CaseStatus.OPEN));
+        body.put("beingHelped", perStatus.get(CaseStatus.GOING) + perStatus.get(CaseStatus.AT_VET));
+        body.put("safe", perStatus.get(CaseStatus.SAFE));
+        body.put("closed", perStatus.get(CaseStatus.CLOSED));
         body.put("removed", caseRepository.countByRemovedTrue());
         body.put("flagged", caseRepository.countByRemovedFalseAndFlagCountGreaterThanAndReviewedFalse(0));
         body.put("users", userRepository.count());
@@ -87,39 +86,25 @@ public class AdminService {
         return body;
     }
 
-    // all SOS (status default ALL), removed = "true" / "false" / null for both. Newest first.
+    // all SOS (status default ALL), removed = "true" / "false" / null for both. Newest first, one page at a time.
+    // The database filters, sorts and cuts the page (it used to load the whole table and filter in Java).
     @Transactional(readOnly = true)
-    public List<CaseDto> cases(User admin, String status, String removed) {
+    public List<CaseDto> cases(User admin, String status, String removed, Integer page, Integer size) {
         List<CaseStatus> wanted = CaseService.statusesFor(status == null ? "ALL" : status);
         if (removed != null && !removed.equals("true") && !removed.equals("false")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a valid option.");
         }
-        List<RescueCase> result = new ArrayList<>();
-        for (RescueCase c : caseRepository.findAllWithPeople()) {
-            if (!wanted.contains(c.getStatus())) continue;
-            if (removed != null && c.isRemoved() != removed.equals("true")) continue;
-            result.add(c);
-        }
-        result.sort((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()));
-        return mapper.cases(result, admin, null, null);
+        List<Boolean> removedValues = removed == null ? List.of(true, false) : List.of(removed.equals("true"));
+        return mapper.cases(caseRepository.findForAdmin(wanted, removedValues, CaseService.pageOf(page, size)), admin, null, null);
     }
 
-    // most flags first
+    // most flags first, then the newest
     @Transactional(readOnly = true)
-    public List<CaseDto> flagged(User admin) {
-        List<RescueCase> result = new ArrayList<>();
-        for (RescueCase c : caseRepository.findAllWithPeople()) {
-            if (isFlagged(c)) {
-                result.add(c);
-            }
-        }
-        result.sort((a, b) -> {
-            if (a.getFlagCount() != b.getFlagCount()) {
-                return b.getFlagCount() - a.getFlagCount();
-            }
-            return b.getCreatedAt().compareTo(a.getCreatedAt());
-        });
-        return mapper.cases(result, admin, null, null);
+    public List<CaseDto> flagged(User admin, Integer page, Integer size) {
+        Pageable p = CaseService.pageOf(page, size);
+        Sort mostFlagsFirst = Sort.by(Sort.Direction.DESC, "flagCount").and(Sort.by(Sort.Direction.DESC, "createdAt"));
+        return mapper.cases(caseRepository.findByRemovedFalseAndReviewedFalseAndFlagCountGreaterThan(
+                0, PageRequest.of(p.getPageNumber(), p.getPageSize(), mostFlagsFirst)), admin, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -193,27 +178,27 @@ public class AdminService {
         return map;
     }
 
-    // users list with search (name or email contains q).
-    // The "reported" and "helped" numbers come from 2 GROUP BY queries for everyone (not 2 queries per user).
+    // users list with search (name or email contains q), one page at a time, searched by the database.
+    // The "reported" and "helped" numbers come from 2 GROUP BY queries for the users on this page only.
     // On the public demo, real people's details are partly hidden (DemoPrivacy) and found by name only.
     @Transactional(readOnly = true)
-    public List<AdminUserDto> users(String q) {
-        String search = q == null ? "" : q.trim().toLowerCase();
-        Map<Long, Long> reportsByUser = toMap(caseRepository.countReportsPerUser());
-        Map<Long, Long> helpsByUser = toMap(caseRepository.countHelpsPerUser());
+    public List<AdminUserDto> users(String q, Integer page, Integer size) {
+        String search = "%" + (q == null ? "" : q.trim().toLowerCase()) + "%";
+        List<User> users = userRepository.searchForAdmin(search, !publicDemo, CaseService.pageOf(page, size));
+        List<Long> ids = new ArrayList<>();
+        for (User u : users) {
+            ids.add(u.getId());
+        }
+        Map<Long, Long> reportsByUser = toMap(caseRepository.countReportsPerUser(ids));
+        Map<Long, Long> helpsByUser = toMap(caseRepository.countHelpsPerUser(ids));
         List<AdminUserDto> result = new ArrayList<>();
-        for (User u : userRepository.findAllByOrderByIdAsc()) {
-            boolean hide = hideDetails(u);
-            boolean match = search.isEmpty()
-                    || u.getName().toLowerCase().contains(search)
-                    || (!hide && u.getEmail().toLowerCase().contains(search));
-            if (!match) continue;
+        for (User u : users) {
             int reports = reportsByUser.getOrDefault(u.getId(), 0L).intValue();
             int helped = helpsByUser.getOrDefault(u.getId(), 0L).intValue();
             AdminUserDto dto = new AdminUserDto(u.getId(), u.getName(), u.getEmail(), u.getPhone(), u.getCity(), u.getAddress(),
                     u.getRole().name(), u.getLatitude(), u.getLongitude(), u.getLocationName(),
                     u.isActive(), u.getCreatedAt(), reports, helped);
-            result.add(hide ? DemoPrivacy.mask(dto) : dto);
+            result.add(hideDetails(u) ? DemoPrivacy.mask(dto) : dto);
         }
         return result;
     }

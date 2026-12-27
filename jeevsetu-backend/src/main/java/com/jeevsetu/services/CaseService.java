@@ -2,12 +2,15 @@ package com.jeevsetu.services;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +52,13 @@ public class CaseService {
     private static final double ALERT_RADIUS_KM = 10;   // people this close get "New SOS near you"
     private static final int MAX_OPEN_SOS = 5;
     private static final double CLINIC_SEARCH_KM = 50;  // look for the nearest clinics inside this box first
+    // lists come one page at a time
+    public static final int DEFAULT_PAGE_SIZE = 50;
+    public static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_MY_SOS = 200;          // "My SOS" and "I'm helping" show the newest 200
+    // "Any distance": a box around the whole Earth and a radius bigger than the Earth
+    private static final double[] WHOLE_WORLD = { -90, 90, -180, 180 };
+    private static final double ANY_DISTANCE_KM = 50_000;
     private static final double SAME_SPOT_KM = 0.1;     // "already reported here?": the same animal within 100 m ...
     private static final int SAME_SPOT_MINUTES = 60;    // ... in the last hour
     public static final String NEEDS_HELPER_AGAIN = "Needs a helper again: ";
@@ -132,101 +142,88 @@ public class CaseService {
         }
     }
 
-    // true if the SOS is inside the circle (no lat/lng or no radius = no limit)
-    private boolean insideRadius(RescueCase c, Double lat, Double lng, Double radiusKm) {
-        if (lat == null || radiusKm == null) {
-            return true;
+    // One page of a list: page 0 is the first. At most MAX_PAGE_SIZE rows, whatever the caller asks for,
+    // so nobody (logged in or not) can make the server load and send the whole table.
+    public static Pageable pageOf(Integer page, Integer size) {
+        int p = page == null ? 0 : page;
+        int s = size == null ? DEFAULT_PAGE_SIZE : size;
+        if (p < 0 || s < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "page starts at 0 and size at 1.");
         }
-        return GeoUtil.distanceKm(lat, lng, c.getLatitude(), c.getLongitude()) <= radiusKm;
-    }
-
-    // With lat/lng: EMERGENCY first, then the nearest. Without: the newest first.
-    private void sortCases(List<RescueCase> list, Double lat, Double lng) {
-        if (lat == null) {
-            list.sort((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()));
-            return;
-        }
-        list.sort((a, b) -> {
-            int urgencyA = a.getUrgency() == Urgency.EMERGENCY ? 0 : 1;
-            int urgencyB = b.getUrgency() == Urgency.EMERGENCY ? 0 : 1;
-            if (urgencyA != urgencyB) {
-                return urgencyA - urgencyB;
-            }
-            double distA = GeoUtil.distanceKm(lat, lng, a.getLatitude(), a.getLongitude());
-            double distB = GeoUtil.distanceKm(lat, lng, b.getLatitude(), b.getLongitude());
-            return Double.compare(distA, distB);
-        });
-    }
-
-    // Step 1 of every "near me" list: ask MySQL only for SOS with these statuses,
-    // and when there is a place + radius, only the ones inside a box around the place (fast, uses the index).
-    private List<RescueCase> loadNear(List<CaseStatus> statuses, Double lat, Double lng, Double radiusKm) {
-        if (lat == null || radiusKm == null) {
-            return caseRepository.findByRemovedFalseAndStatusIn(statuses);
-        }
-        double[] b = GeoUtil.box(lat, lng, radiusKm);
-        return caseRepository.findByRemovedFalseAndStatusInAndLatitudeBetweenAndLongitudeBetween(statuses, b[0], b[1], b[2], b[3]);
+        return PageRequest.of(p, Math.min(s, MAX_PAGE_SIZE));
     }
 
     // Nearby lists show other people's SOS. Your own SOS are on Home and in "My SOS".
     // (The admin sees everything.) The same rule is used for the list and for the counts.
-    private boolean hideForViewer(RescueCase c, User viewer) {
-        return viewer != null && !viewer.isAdmin() && isReporter(c, viewer);
+    // -1 = "nobody": no SOS is hidden (no user has the id -1).
+    private Long hiddenReporterId(User viewer) {
+        return viewer == null || viewer.isAdmin() ? -1L : viewer.getId();
     }
 
-    // GET /api/cases
+    // GET /api/cases. With lat/lng: EMERGENCY first, then the nearest. Without: the newest first.
+    // The database does the filtering, the sorting and the page (RescueCaseRepository.findNear / findNewest).
     @Transactional(readOnly = true)
-    public List<CaseDto> list(User viewer, Double lat, Double lng, String status, Double radiusKm, String animal) {
+    public List<CaseDto> list(User viewer, Double lat, Double lng, String status, Double radiusKm, String animal,
+            Integer page, Integer size) {
         checkPlace(lat, lng, radiusKm);
         List<CaseStatus> wanted = statusesFor(status);
-        Animal animalFilter = (animal == null || animal.isBlank()) ? null : parse(Animal.class, animal);
+        List<Animal> animals = (animal == null || animal.isBlank()) ? List.of(Animal.values()) : List.of(parse(Animal.class, animal));
+        Pageable onePage = pageOf(page, size);
 
-        List<RescueCase> result = new ArrayList<>();
-        for (RescueCase c : loadNear(wanted, lat, lng, radiusKm)) {
-            if (animalFilter != null && c.getAnimal() != animalFilter) continue;
-            if (!insideRadius(c, lat, lng, radiusKm)) continue;     // the box is a square, the radius is a circle
-            if (hideForViewer(c, viewer)) continue;
-            result.add(c);
+        List<RescueCase> result;
+        if (lat == null) {
+            result = caseRepository.findNewest(wanted, animals, hiddenReporterId(viewer), onePage);
+        } else {
+            double[] b = radiusKm == null ? WHOLE_WORLD : GeoUtil.box(lat, lng, radiusKm);
+            result = caseRepository.findNear(wanted, animals, hiddenReporterId(viewer), lat, lng,
+                    b[0], b[1], b[2], b[3], radiusKm == null ? ANY_DISTANCE_KM : radiusKm, onePage);
         }
-        sortCases(result, lat, lng);
         return mapper.cases(result, viewer, lat, lng);
     }
 
-    // GET /api/cases/counts (numbers on the Nearby segments and the tab badge)
+    // GET /api/cases/counts (numbers on the Nearby segments and the tab badge): one GROUP BY, no rows are loaded
     @Transactional(readOnly = true)
     public Map<String, Long> counts(User viewer, Double lat, Double lng, Double radiusKm) {
         checkPlace(lat, lng, radiusKm);
-        long open = 0, going = 0, atVet = 0, safe = 0, closed = 0;
-        for (RescueCase c : loadNear(statusesFor("ALL"), lat, lng, radiusKm)) {
-            if (!insideRadius(c, lat, lng, radiusKm)) continue;
-            if (hideForViewer(c, viewer)) continue;
-            switch (c.getStatus()) {
-                case OPEN -> open++;
-                case GOING -> going++;
-                case AT_VET -> atVet++;
-                case SAFE -> safe++;
-                case CLOSED -> closed++;
-            }
+        List<Object[]> rows;
+        if (lat == null || radiusKm == null) {
+            rows = caseRepository.countByStatus(hiddenReporterId(viewer));
+        } else {
+            double[] b = GeoUtil.box(lat, lng, radiusKm);
+            rows = caseRepository.countNearByStatus(hiddenReporterId(viewer), lat, lng, b[0], b[1], b[2], b[3], radiusKm);
         }
+        Map<CaseStatus, Long> perStatus = perStatus(rows);
         Map<String, Long> body = new LinkedHashMap<>();
-        body.put("open", open);
-        body.put("going", going);
-        body.put("atVet", atVet);
-        body.put("safe", safe);
-        body.put("closed", closed);
+        body.put("open", perStatus.get(CaseStatus.OPEN));
+        body.put("going", perStatus.get(CaseStatus.GOING));
+        body.put("atVet", perStatus.get(CaseStatus.AT_VET));
+        body.put("safe", perStatus.get(CaseStatus.SAFE));
+        body.put("closed", perStatus.get(CaseStatus.CLOSED));
         return body;
     }
 
-    // GET /api/cases/my (removed ones too, so the reporter sees "Removed by admin")
+    // rows of [status, count] from a GROUP BY -> a map with every status in it (0 when there are none)
+    public static Map<CaseStatus, Long> perStatus(List<Object[]> rows) {
+        Map<CaseStatus, Long> map = new EnumMap<>(CaseStatus.class);
+        for (CaseStatus s : CaseStatus.values()) {
+            map.put(s, 0L);
+        }
+        for (Object[] row : rows) {
+            map.put((CaseStatus) row[0], (Long) row[1]);
+        }
+        return map;
+    }
+
+    // GET /api/cases/my (removed ones too, so the reporter sees "Removed by admin"); the newest 200
     @Transactional(readOnly = true)
     public List<CaseDto> mine(User me) {
-        return mapper.cases(caseRepository.findByReporterIdOrderByUpdatedAtDesc(me.getId()), me, null, null);
+        return mapper.cases(caseRepository.findByReporterIdOrderByUpdatedAtDesc(me.getId(), PageRequest.of(0, MAX_MY_SOS)), me, null, null);
     }
 
     // GET /api/cases/helping
     @Transactional(readOnly = true)
     public List<CaseDto> helping(User me) {
-        return mapper.cases(caseRepository.findByHelperIdAndRemovedFalseOrderByUpdatedAtDesc(me.getId()), me, null, null);
+        return mapper.cases(caseRepository.findByHelperIdAndRemovedFalseOrderByUpdatedAtDesc(me.getId(), PageRequest.of(0, MAX_MY_SOS)), me, null, null);
     }
 
     // GET /api/cases/{id}: the case, its timeline and the 3 nearest clinics
@@ -268,14 +265,19 @@ public class CaseService {
         return result;
     }
 
-    // GET /api/stats (public numbers, removed SOS not counted). Each number is one SQL COUNT.
+    // GET /api/stats (public numbers, removed SOS not counted): one GROUP BY for all the SOS numbers
     public Map<String, Long> stats() {
+        Map<CaseStatus, Long> perStatus = perStatus(caseRepository.countByStatus(-1L));
+        long total = 0;
+        for (long n : perStatus.values()) {
+            total += n;
+        }
         Map<String, Long> body = new LinkedHashMap<>();
-        body.put("needHelp", caseRepository.countByRemovedFalseAndStatus(CaseStatus.OPEN));
-        body.put("beingHelped", caseRepository.countByRemovedFalseAndStatusIn(List.of(CaseStatus.GOING, CaseStatus.AT_VET)));
-        body.put("safe", caseRepository.countByRemovedFalseAndStatus(CaseStatus.SAFE));
-        body.put("closed", caseRepository.countByRemovedFalseAndStatus(CaseStatus.CLOSED));
-        body.put("total", caseRepository.countByRemovedFalse());
+        body.put("needHelp", perStatus.get(CaseStatus.OPEN));
+        body.put("beingHelped", perStatus.get(CaseStatus.GOING) + perStatus.get(CaseStatus.AT_VET));
+        body.put("safe", perStatus.get(CaseStatus.SAFE));
+        body.put("closed", perStatus.get(CaseStatus.CLOSED));
+        body.put("total", total);
         body.put("users", userRepository.count());
         return body;
     }
