@@ -4,7 +4,7 @@
 // ?id=7 shows one person (the link "See the reporter in Users" on an SOS). "N reported" opens that person's SOS.
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, niceDate, query } from '../../api';
+import { api, apiAll, niceDate, query } from '../../api';
 import { useAuth } from '../../auth';
 import { useToast } from '../../toast';
 import ConfirmModal from '../../components/ConfirmModal';
@@ -36,7 +36,7 @@ export default function Users() {
     let gone = false;
     const t = setTimeout(() => {
       setError('');
-      api('/admin/users' + query({ q: byPhone ? '' : text }))
+      apiAll('/admin/users' + query({ q: byPhone ? '' : text }))
         .then((all) => { if (!gone) setList(all); })
         .catch((e) => { if (!gone) setError(e.message); })
         .finally(() => { if (!gone) setSearching(false); });
@@ -61,7 +61,7 @@ export default function Users() {
     setAlsoRemove(false);
     if (!u.active || !u.reports) return;
     try {
-      const all = await api('/admin/cases' + query({ status: 'ALL' }));
+      const all = await apiAll('/admin/cases' + query({ status: 'ALL' }));
       setOpenSos(all.filter((c) => c.reporter?.id === u.id && c.status === 'OPEN' && !c.removed));
     } catch {
       // the list did not load: Block still works, their SOS stay

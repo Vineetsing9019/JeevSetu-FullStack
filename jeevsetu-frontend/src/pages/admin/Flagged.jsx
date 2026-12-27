@@ -1,7 +1,7 @@
 // Admin: SOS reported as fake, most reports first. Tap one to check it ("Keep, it's real" or Remove).
 // GET /api/admin/cases/flagged
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../api';
+import { apiAll } from '../../api';
 import { AppBar, Body, CaseRow, Empty, LoadError, Loading, Screen, useTitle } from '../../ui';
 
 export default function Flagged() {
@@ -12,7 +12,7 @@ export default function Flagged() {
   const load = useCallback(async () => {
     setError('');
     try {
-      setList(await api('/admin/cases/flagged'));
+      setList(await apiAll('/admin/cases/flagged'));
     } catch (e) {
       setError(e.message);
     }

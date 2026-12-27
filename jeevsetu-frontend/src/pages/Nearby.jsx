@@ -6,7 +6,7 @@
 // list and the scroll position are remembered, so coming Back from an SOS shows the list as it was left.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, query, recall, remember } from '../api';
+import { apiAll, query, recall, remember } from '../api';
 import { useAuth } from '../auth';
 import { useViewer } from '../location';
 import { RadiusSheet, radiusText } from '../shell';
@@ -63,8 +63,8 @@ export default function Nearby() {
     const mine = ++asked.current;
     try {
       const list = isAdmin
-        ? await api('/admin/cases' + query({ status: 'ALL' }))
-        : await api('/cases' + query({ lat: viewer.lat, lng: viewer.lng, status: 'ALL', radiusKm: radiusKm || undefined }));
+        ? await apiAll('/admin/cases' + query({ status: 'ALL' }))
+        : await apiAll('/cases' + query({ lat: viewer.lat, lng: viewer.lng, status: 'ALL', radiusKm: radiusKm || undefined }));
       if (mine !== asked.current) return; // a newer question (another radius or place) was asked meanwhile: drop this late answer
       remember(key, list);
       setAll(list);

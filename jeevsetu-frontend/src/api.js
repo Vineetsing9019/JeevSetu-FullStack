@@ -326,6 +326,24 @@ async function fetchWithWakeUp(url, options) {
   }
 }
 
+// A whole list. The server sends lists one page at a time (page 0, 1, 2 ... of at most 100 rows), so this
+// asks page after page until a page comes back short, and gives all rows as one array (at most 1,000).
+// An older server that does not know "page" sends everything at once: the second answer then brings
+// no new rows, and we stop.
+export async function apiAll(path, options = {}) {
+  const SIZE = 100;
+  const rows = [];
+  const seen = new Set();
+  for (let page = 0; page < 10; page++) {
+    const part = await api(path + (path.includes('?') ? '&' : '?') + 'page=' + page + '&size=' + SIZE, options);
+    if (!Array.isArray(part)) return part;
+    const fresh = part.filter((r) => !seen.has(r.id));
+    fresh.forEach((r) => { seen.add(r.id); rows.push(r); });
+    if (part.length < SIZE || fresh.length === 0) break;
+  }
+  return rows;
+}
+
 // Lists a page already loaded are remembered while the app is open (not after a refresh), so coming Back
 // to Nearby, My SOS, Vet clinics or Notifications shows the list at once, at the place it was scrolled to.
 // The page still loads it again quietly. The key names what was asked (who, place, radius ...).
