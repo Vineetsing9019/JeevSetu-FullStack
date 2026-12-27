@@ -33,7 +33,7 @@ jobs:
         run: ./mvnw -B -ntp verify
       - name: Upload the test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-test-reports
           path: jeevsetu-backend/target/surefire-reports/
