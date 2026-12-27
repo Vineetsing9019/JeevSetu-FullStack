@@ -37,6 +37,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("select u from User u where u.id = :id")
     Optional<User> lockById(@Param("id") Long id);
 
-    // active users whose saved place is inside a box around an SOS (for "New SOS near you")
-    List<User> findByActiveTrueAndLatitudeBetweenAndLongitudeBetween(double minLat, double maxLat, double minLng, double maxLng);
+    // Active users whose saved place is inside a box around an SOS (for "New SOS near you").
+    // Only 3 columns come back as rows of [id, latitude, longitude]: no names, emails or password hashes are loaded.
+    @Query("select u.id, u.latitude, u.longitude from User u where u.active = true"
+            + " and u.latitude between :minLat and :maxLat and u.longitude between :minLng and :maxLng")
+    List<Object[]> findPlacesInBox(@Param("minLat") double minLat, @Param("maxLat") double maxLat,
+            @Param("minLng") double minLng, @Param("maxLng") double maxLng);
 }

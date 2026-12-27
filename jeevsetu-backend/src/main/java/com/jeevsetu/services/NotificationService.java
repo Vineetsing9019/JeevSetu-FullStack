@@ -1,9 +1,12 @@
 package com.jeevsetu.services;
 
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,13 +27,41 @@ public class NotificationService {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     public void notify(User user, String message, String link) {
         if (user == null) {
             return;
         }
-        // the column holds 200 characters
-        String text = message.length() > 200 ? message.substring(0, 197) + "..." : message;
-        notificationRepository.save(new Notification(user, text, link));
+        notificationRepository.save(new Notification(user, cut(message), link));
+    }
+
+    // Many notifications at once ("New SOS near you" for everyone nearby): userIds.get(i) gets messages.get(i).
+    // They go to the database as ONE batch (JDBC batch insert) instead of one INSERT and one round trip per person.
+    // JPA can't batch these rows (the id is made by the database, IDENTITY), so this uses plain JDBC.
+    // It runs inside the caller's transaction, like everything else.
+    public void notifyMany(List<Long> userIds, List<String> messages, String link) {
+        if (userIds.isEmpty()) {
+            return;
+        }
+        Timestamp now = Timestamp.valueOf(LocalDateTime.now().withNano(0));
+        List<Object[]> rows = new ArrayList<>();
+        for (int i = 0; i < userIds.size(); i++) {
+            rows.add(new Object[] { userIds.get(i), cut(messages.get(i)), link, false, now });
+        }
+        jdbc.batchUpdate("insert into notifications (user_id, message, link, seen, created_at) values (?, ?, ?, ?, ?)", rows);
+    }
+
+    // notifications older than this are deleted; returns how many
+    @Transactional
+    public int deleteOlderThan(LocalDateTime before) {
+        return notificationRepository.deleteOlderThan(before);
+    }
+
+    // the column holds 200 characters
+    private static String cut(String message) {
+        return message.length() > 200 ? message.substring(0, 197) + "..." : message;
     }
 
     // send the same message to every admin

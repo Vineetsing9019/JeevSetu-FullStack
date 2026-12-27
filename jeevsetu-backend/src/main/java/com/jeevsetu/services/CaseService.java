@@ -50,6 +50,7 @@ import com.jeevsetu.repositories.UserRepository;
 public class CaseService {
 
     private static final double ALERT_RADIUS_KM = 10;   // people this close get "New SOS near you"
+    private static final int ALERT_MAX = 200;           // ... but at most the 200 nearest (a big city has thousands)
     private static final int MAX_OPEN_SOS = 5;
     private static final double CLINIC_SEARCH_KM = 50;  // look for the nearest clinics inside this box first
     // lists come one page at a time
@@ -351,21 +352,31 @@ public class CaseService {
 
     // Tells the people whose saved place is within 10 km of the SOS: "<start><title> (x km)".
     // Not the reporter and not "skip" (the helper who just left). Returns how many people were told.
-    // MySQL gives only the users inside a box around the SOS; the exact km is checked here.
+    //  1) the database gives only [id, latitude, longitude] of the users inside a box around the SOS
+    //  2) the exact km is checked here, the nearest come first, and at most ALERT_MAX people are told
+    //  3) all the notifications are saved in one batch (NotificationService.notifyMany)
     public int alertNearby(RescueCase c, String start, User skip) {
-        int alerted = 0;
         double[] b = GeoUtil.box(c.getLatitude(), c.getLongitude(), ALERT_RADIUS_KM);
-        for (User u : userRepository.findByActiveTrueAndLatitudeBetweenAndLongitudeBetween(b[0], b[1], b[2], b[3])) {
-            if (u.getId().equals(c.getReporter().getId()) || (skip != null && u.getId().equals(skip.getId()))) {
+        List<double[]> near = new ArrayList<>();            // { user id, km }
+        for (Object[] row : userRepository.findPlacesInBox(b[0], b[1], b[2], b[3])) {
+            Long id = (Long) row[0];
+            if (id.equals(c.getReporter().getId()) || (skip != null && id.equals(skip.getId()))) {
                 continue;
             }
-            double km = GeoUtil.distanceKm(u.getLatitude(), u.getLongitude(), c.getLatitude(), c.getLongitude());
+            double km = GeoUtil.distanceKm((Double) row[1], (Double) row[2], c.getLatitude(), c.getLongitude());
             if (km <= ALERT_RADIUS_KM) {
-                notificationService.notify(u, start + c.getTitle() + " (" + GeoUtil.round1(km) + " km)", link(c));
-                alerted++;
+                near.add(new double[] { id, km });
             }
         }
-        return alerted;
+        near.sort((x, y) -> Double.compare(x[1], y[1]));    // the nearest first
+        List<Long> ids = new ArrayList<>();
+        List<String> messages = new ArrayList<>();
+        for (int i = 0; i < near.size() && i < ALERT_MAX; i++) {
+            ids.add((long) near.get(i)[0]);
+            messages.add(start + c.getTitle() + " (" + GeoUtil.round1(near.get(i)[1]) + " km)");
+        }
+        notificationService.notifyMany(ids, messages, link(c));
+        return ids.size();
     }
 
     // "Needs a helper again" after a release by hand: sent only once per SOS (see RescueCase.alertedAgain)

@@ -1,5 +1,6 @@
 package com.jeevsetu.repositories;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,4 +20,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     int markAllSeen(@Param("userId") Long userId);
 
     long countByUserIdAndSeenFalse(Long userId);
+
+    // old notifications are thrown away (CaseTimeoutJob), so the table does not grow forever
+    @Modifying
+    @Query("delete from Notification n where n.createdAt < :before")
+    int deleteOlderThan(@Param("before") LocalDateTime before);
 }

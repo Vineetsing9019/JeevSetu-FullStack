@@ -22,11 +22,13 @@ import com.jeevsetu.repositories.RescueCaseRepository;
 //      - not reached within 60 minutes (each update from the helper gives 60 more, at most 2 hours in total)
 //      - reached, but no safe / at-vet / update for 3 hours (at most 6 hours in total)
 // 2) An SOS that is still open with no change for 7 days is closed (reason EXPIRED).
+// 3) Notifications older than 60 days are deleted.
 // The sample SOS (demo = true) are skipped, so the demo always looks alive.
 @Component
 public class CaseTimeoutJob {
 
     static final int OPEN_DAYS = 7;
+    static final int KEEP_NOTIFICATIONS_DAYS = 60;
 
     @Autowired
     private RescueCaseRepository caseRepository;
@@ -79,6 +81,8 @@ public class CaseTimeoutJob {
                     "Your " + c.getTitle() + " SOS had no update for 7 days, so it was closed.", "/case/" + c.getId());
             changed++;
         }
+        // 3) housekeeping: notifications older than 60 days are deleted, so the table does not grow forever
+        notificationService.deleteOlderThan(now.minusDays(KEEP_NOTIFICATIONS_DAYS));
         return changed;
     }
 }
