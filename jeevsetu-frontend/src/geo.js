@@ -151,6 +151,6 @@ export async function findPlace(lat, lng) {
 // Point -> city name (for the SOS). Returns '' when unknown (the server then uses the profile city).
 export async function findCity(lat, lng) {
   const place = await findPlace(lat, lng);
-  // keep only letters, spaces and dots, like the server's city rule
-  return (place?.city || '').replace(/[^A-Za-z .]/g, '').trim().slice(0, 40);
+  // keep what the server's city rule takes: letters of any language (ठाणे), spaces, dots, ' and -
+  return (place?.city || '').replace(/[^\p{L}\p{M} .'’-]/gu, '').replace(/^[^\p{L}]+/u, '').trim().slice(0, 40);
 }

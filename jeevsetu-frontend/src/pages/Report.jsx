@@ -12,7 +12,7 @@ import { useToast } from '../toast';
 import { ANIMALS, PROBLEMS, URGENCY, URGENCY_LIST, animalName, caseTitle } from '../meta';
 import { ANIMAL_OTHER, CASE_ADDRESS, CHOOSE, LANDMARK, NOTE, checkPhoto } from '../rules';
 import { findAddress, findCity, findPlace, getBrowserLocation } from '../geo';
-import { dataUrlToBlob, shrinkImage } from '../photo';
+import { dataUrlToBlob, fitPhoto, shrinkImage } from '../photo';
 import { PickMap } from '../map';
 import { Camera, cameraWorks } from '../camera';
 import { AppBar, Body, Button, Field, Foot, Icon, Screen, Sheet, Thumb, UrgencyTag, useTitle, whenLayersClosed } from '../ui';
@@ -349,7 +349,7 @@ export default function Report() {
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={onFile} />
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={onFile} />
       <Camera open={cam} onClose={() => setCam(false)} onGallery={fromGallery}
-        onShot={(url) => { keepPhoto(dataUrlToBlob(url)); setCam(false); }} />
+        onShot={(url) => { fitPhoto(dataUrlToBlob(url)).then(keepPhoto).catch(() => setPhotoErr('Could not use this photo. Please try again.')); setCam(false); }} />
 
       <Body className="pad">
         {step === 0 && (

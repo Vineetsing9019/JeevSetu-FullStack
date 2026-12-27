@@ -16,15 +16,6 @@ export const NAME = {
   setValueAs: trim,
 };
 
-// The server learns the wider name rule a little after the app does. Until then it may still answer
-// "Name must be 2-40 letters." to a name this form accepted: say what to do instead of repeating that.
-export function nameErrorFromServer(message) {
-  if (/^(Name|City) must be 2-40 letters/.test(message || '')) {
-    return 'The server could not save this spelling yet. Please type your name and city in English letters, without ’ or -.';
-  }
-  return message;
-}
-
 // email: something@something.domain, max 60
 export const EMAIL = {
   required: 'Enter a valid email.',
@@ -114,7 +105,8 @@ export const CLINIC_ADDRESS = between(5, 200, 'Address must be 5-200 characters.
 export const HELPLINE_NAME = between(3, 60, 'Name must be 3-60 characters.');
 export const ANY_PHONE = {
   required: 'Enter a valid phone number.',
-  pattern: { value: /^[0-9+\- ]{3,16}$/, message: 'Enter a valid phone number.' },
+  // digits, +, - and spaces, 3 to 16 long, with at least 3 digits (so "+- " alone is refused)
+  pattern: { value: /^(?=(?:.*\d){3})[0-9+\- ]{3,16}$/, message: 'Enter a valid phone number.' },
   setValueAs: trim,
 };
 // a city for a helpline may also be "All India"

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
-import { CITY, EMAIL, NAME, PASSWORD, PHONE, confirmOf, nameErrorFromServer } from '../rules';
+import { CITY, EMAIL, NAME, PASSWORD, PHONE, confirmOf } from '../rules';
 import { AppBar, Body, Button, Field, Screen, useTitle } from '../ui';
 
 export default function Register() {
@@ -26,7 +26,7 @@ export default function Register() {
         nav('/verify', { state: { email: form.email, notice: e.message } });
         return;
       }
-      setError(nameErrorFromServer(e.message));
+      setError(e.message);
     }
   }
 

@@ -77,7 +77,9 @@ function ClinicSheet({ clinic, onClose, onSaved }) {
     setValue('longitude', p.lng, { shouldValidate: true });
   };
 
+  const [saveErr, setSaveErr] = useState('');
   async function save(form) {
+    setSaveErr('');
     const body = {
       name: form.name, type: form.type, area: form.area, address: form.address, city: form.city,
       phone: form.phone, latitude: Number(form.latitude), longitude: Number(form.longitude), open24h: !!form.open24h,
@@ -87,7 +89,8 @@ function ClinicSheet({ clinic, onClose, onSaved }) {
       toast.show(isNew ? 'Clinic added' : 'Clinic saved', 'success', form.name);
       onSaved();
     } catch (e) {
-      toast.show(e.message, 'danger');
+      // e.g. 409 "This clinic is already in the list.": shown in the sheet, next to the Save button
+      setSaveErr(e.message);
     }
   }
 
@@ -142,6 +145,7 @@ function ClinicSheet({ clinic, onClose, onSaved }) {
           <PickMap value={pin} onChange={movePin} height={200} />
           {(errors.latitude || errors.longitude) && <p className="field-error">Pick the place on the map.</p>}
           <Button variant="text" size="sm" icon="locate" onClick={() => movePin({ lat: viewer.lat, lng: viewer.lng })}>Use my location</Button>
+          {saveErr && <p className="form-error mt-3" role="alert">{saveErr}</p>}
         </form>
       </Sheet>
       <ConfirmModal show={confirm} onCancel={() => setConfirm(false)} onConfirm={remove} busy={busy} danger

@@ -60,14 +60,17 @@ function HelplineSheet({ helpline, onClose, onSaved }) {
     defaultValues: isNew ? { name: '', kind: 'ANIMAL_HELPLINE', city: '', phone: '' } : { ...helpline },
   });
 
+  const [saveErr, setSaveErr] = useState('');
   async function save(form) {
+    setSaveErr('');
     const body = { name: form.name, kind: form.kind, city: form.city, phone: form.phone };
     try {
       await api(isNew ? '/admin/helplines' : '/admin/helplines/' + helpline.id, { method: isNew ? 'POST' : 'PUT', body });
       toast.show(isNew ? 'Helpline added' : 'Helpline saved', 'success', form.name);
       onSaved();
     } catch (e) {
-      toast.show(e.message, 'danger');
+      // e.g. 409 "This helpline is already in the list.": shown in the sheet, next to the Save button
+      setSaveErr(e.message);
     }
   }
 
@@ -108,6 +111,7 @@ function HelplineSheet({ helpline, onClose, onSaved }) {
           <Field label="Phone" error={errors.phone?.message}>
             <input className="input" type="tel" maxLength={16} placeholder="e.g. 112" {...register('phone', ANY_PHONE)} />
           </Field>
+          {saveErr && <p className="form-error mt-3" role="alert">{saveErr}</p>}
         </form>
       </Sheet>
       <ConfirmModal show={confirm} onCancel={() => setConfirm(false)} onConfirm={remove} busy={busy} danger

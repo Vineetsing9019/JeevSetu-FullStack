@@ -1,8 +1,22 @@
 // Photo helpers: make a phone photo small (max 1000 px JPEG) before it is uploaded.
-// A small photo uploads fast on mobile data and stays far below the 5 MB limit.
+// A small photo uploads fast on mobile data and stays below the server's limit (5 MB; 600 KB on the demo).
 
-// File from the gallery -> small JPEG Blob
-export function shrinkImage(file, max = 1000, quality = 0.75) {
+// The demo server takes photos up to 600 KB. A 1000 px JPEG is nearly always 100-300 KB, but a very
+// detailed picture (leaves, gravel) can be more. So a result above 450 KB is made again a little
+// smaller and softer, until it fits: 1000 px -> 900 -> 800 ... (it always fits long before 400 px).
+export const PHOTO_MAX_BYTES = 450 * 1024;
+export async function shrinkImage(file, max = 1000, quality = 0.75) {
+  let blob = await shrinkOnce(file, max, quality);
+  for (let size = Math.min(max, 900), q = 0.65; blob.size > PHOTO_MAX_BYTES && size >= 400; size -= 100, q = Math.max(0.5, q - 0.05)) {
+    blob = await shrinkOnce(file, size, q);
+  }
+  return blob;
+}
+// A photo from the in-app camera (already 1000 px): made smaller only when it is above the limit
+export const fitPhoto = (blob) => (blob.size > PHOTO_MAX_BYTES ? shrinkImage(blob, 900, 0.65) : Promise.resolve(blob));
+
+// File or Blob -> JPEG Blob, the longest side at most max pixels
+function shrinkOnce(file, max, quality) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();

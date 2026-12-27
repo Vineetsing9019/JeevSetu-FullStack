@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
-import { CITY, NAME, PHONE, PROFILE_ADDRESS, nameErrorFromServer } from '../rules';
+import { CITY, NAME, PHONE, PROFILE_ADDRESS } from '../rules';
 import { AppBar, Body, Button, Field, Foot, LoadError, Loading, Screen, useTitle } from '../ui';
 
 export default function EditProfile() {
@@ -38,7 +38,7 @@ export default function EditProfile() {
       toast.show('Profile saved', 'success');
       nav('/profile', { replace: true }); // Back from Profile must not open the form again
     } catch (e) {
-      setError(nameErrorFromServer(e.message));
+      setError(e.message);
     }
   }
 

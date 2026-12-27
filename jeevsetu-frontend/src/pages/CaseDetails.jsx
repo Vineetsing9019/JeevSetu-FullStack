@@ -13,7 +13,7 @@ import {
 } from '../meta';
 import { CHOOSE, CLINIC_OTHER, FLAG_REASON, NOTE, REMOVE_REASON, UPDATE_TEXT, checkPhoto } from '../rules';
 import { directionsLink, fmtKm, timeAgo } from '../geo';
-import { dataUrlToBlob, shrinkImage } from '../photo';
+import { dataUrlToBlob, fitPhoto, shrinkImage } from '../photo';
 import { whatsappLink } from '../shell';
 import { CaseMap } from '../map';
 import {
@@ -78,9 +78,10 @@ export default function CaseDetails() {
       await load();
       return true;
     } catch (e) {
-      // 409 = someone else was quicker (e.g. "Amit is already going to help. Thank you!"),
-      // 404/410 = the SOS is gone. That is news, not a mistake: show the new state and a calm message.
-      if ([404, 409, 410].includes(e.status)) {
+      // 409 = someone else was quicker ("Amit is already going to help. Thank you!") or a rule
+      // ("You are already going to 2 SOS..."), 403 = not for this person, 404/410 = the SOS is gone.
+      // That is news, not a mistake: show the new state and a calm message.
+      if ([403, 404, 409, 410].includes(e.status)) {
         shut();
         await load();
         toast.show(e.message, 'info');
@@ -194,6 +195,10 @@ export default function CaseDetails() {
     more.push(<Row key="rel" icon="stop" title="I can't go anymore" sub="Someone else can help instead" onClick={() => setSheet('release')} />);
   }
   if (!isAdmin && isReporter && c.status === 'GOING') more.push(<Row key="rsafe" icon="check" title="It's safe now" onClick={() => setSheet('safe')} />);
+  // the helper said "I'm going" but is not coming: the reporter (or the admin) can open the SOS for others again
+  if ((isReporter || isAdmin) && !isHelper && c.status === 'GOING' && !c.removed) {
+    more.push(<Row key="free" icon="stop" title="Free this SOS for another helper" sub={`If ${who(c.helper)} is not coming`} onClick={() => setSheet('free')} />);
+  }
   if (!isAdmin && isReporter && c.status === 'OPEN' && !c.removed) more.push(<Row key="close" icon="close" title="Close this SOS" onClick={() => setSheet('close')} />);
   if (user && !isAdmin && !isReporter && !c.flaggedByMe && !c.reviewed && !c.removed) {
     more.push(<Row key="fake" icon="flag" title="Report as fake" onClick={() => setSheet('fake')} />);
@@ -348,6 +353,19 @@ export default function CaseDetails() {
         {c.removedReason && <p className="sheet-text">It was removed because: <b>{c.removedReason}</b>. This reason is not kept after a restore.</p>}
       </Sheet>
 
+      <Sheet open={sheet === 'free'} onClose={shut} title="Free this SOS?"
+        foot={(
+          <>
+            <Button variant="line" busy={busy} onClick={() => go('release', 'SOS is open again', 'People nearby can see it needs a helper.')}>Free it</Button>
+            <Button block onClick={shut}>Keep {who(c.helper)}</Button>
+          </>
+        )}>
+        <p className="sheet-text">
+          {who(c.helper)} said “I’m going”{c.goingAt ? ` ${timeAgo(c.goingAt)}` : ''}. If they are not coming, free the SOS: it goes back to “Needs help”, people nearby are told, and someone else can go.
+        </p>
+        {c.contact && <p className="sheet-text">You can call or WhatsApp {who(c.helper)} first from the card on this page.</p>}
+      </Sheet>
+
       <Sheet open={sheet === 'delUpdate' && !!delUpdate} onClose={shut} title="Delete this update?"
         foot={(
           <>
@@ -444,6 +462,14 @@ function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
       toast.show('Update posted', 'success');
       onDone();
     } catch (e) {
+      // 403 "Only the reporter, the helper or the admin can post an update here." (e.g. the helper was
+      // changed meanwhile), 404/409/410 the SOS moved on: calm news, the sheet closes and the page reloads
+      if ([403, 404, 409, 410].includes(e.status)) {
+        onClose();
+        onDone();
+        toast.show(e.message, 'info');
+        return;
+      }
       toast.show(e.message, 'danger');
     } finally {
       setBusy(false);
@@ -467,7 +493,7 @@ function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
       </Button>
       <Camera open={cam} max={1000} onClose={() => setCam(false)}
         onGallery={() => { setCam(false); fileRef.current?.click(); }}
-        onShot={(url) => { keepPhoto(dataUrlToBlob(url)); setCam(false); }} />
+        onShot={(url) => { fitPhoto(dataUrlToBlob(url)).then(keepPhoto).catch(() => setPhotoErr('Could not use this photo. Please try again.')); setCam(false); }} />
     </Sheet>
   );
 }

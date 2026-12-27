@@ -233,9 +233,13 @@ function errorMessage(response, data) {
     if (wait > 0 && wait < 120) return `Too many tries. Please wait ${wait} seconds and try again.`;
     return 'Too many tries. Please wait a minute and try again.';
   }
-  const text = data && typeof data === 'object' ? data.message || data.detail || data.title : '';
+  let text = data && typeof data === 'object' ? data.message || data.detail || data.title : '';
+  // a short plain-text answer is a message too (not a whole HTML error page)
+  if (!text && typeof data === 'string' && data.length < 200 && !data.includes('<')) text = data.trim();
   if (text) return text;
-  if (response.status === 413) return 'Photo must be 5 MB or smaller.';
+  // 413 = the photo is too big. The server says its own limit (5 MB, or 600 KB on the demo); these words
+  // are only for an answer that came without a message (e.g. cut off by a proxy in front of the server).
+  if (response.status === 413) return 'This photo is too big. Please choose a smaller one.';
   return 'Something went wrong. Please try again.';
 }
 
