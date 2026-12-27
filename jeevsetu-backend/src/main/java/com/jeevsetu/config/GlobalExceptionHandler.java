@@ -15,7 +15,7 @@ import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
-import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
@@ -121,8 +121,8 @@ public class GlobalExceptionHandler {
         return send(problem);
     }
 
-    // /api/cases/abc, a missing ?param or a missing multipart part
-    @ExceptionHandler({ MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class,
+    // /api/cases/abc, a missing ?param or path value (an id of "%20" = only a space) or a missing multipart part
+    @ExceptionHandler({ MethodArgumentTypeMismatchException.class, ServletRequestBindingException.class,
             MissingServletRequestPartException.class, HttpMediaTypeNotSupportedException.class })
     public ResponseEntity<ProblemDetail> handleBadRequest(Exception e) {
         return error(HttpStatus.BAD_REQUEST, "Please check the request.");

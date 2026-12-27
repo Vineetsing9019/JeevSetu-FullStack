@@ -7,6 +7,7 @@ import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -60,6 +61,10 @@ public class AuthService {
     // true only on the free online demo (Render blocks email), then the code is shown on screen
     @Value("${app.demo.show-code:false}")
     private boolean showCode;
+
+    // the admin's email for people who are blocked (empty = not shown). Set ADMIN_CONTACT or app.admin.contact.
+    @Value("${app.admin.contact:}")
+    private String adminContact;
 
     // { "message": text } and, in demo mode, "devCode"
     private Map<String, Object> message(String text, String code) {
@@ -132,7 +137,13 @@ public class AuthService {
         user.setVerified(false);
         user.setActive(true);
         user.setDemoAccount(false);
-        userRepository.save(user);
+        try {
+            userRepository.save(user);
+        } catch (DataIntegrityViolationException e) {
+            // two sign-ups with the same email at the same moment: the other one won (the email is unique)
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A code was already sent to this email. Enter it or wait 10 minutes.");
+        }
 
         String code = otpService.sendCode(user.getEmail(), user.getName(), OtpService.VERIFY_EMAIL, true);
 
@@ -175,12 +186,26 @@ public class AuthService {
             User user = found.get();
             // a verify code only makes sense for an account that is not verified yet
             if (!wantsVerify || !user.isVerified()) {
-                code = otpService.sendCode(user.getEmail(), user.getName(), form.purpose(), !user.isDemoAccount());
+                code = sendCodeQuietly(user, form.purpose());
             }
         }
         // the same answer for unknown emails, so nobody can find out who has an account.
         // Only a verify code may go back on the demo (devCode): it proves an email the person typed themself.
         return message("We sent a new code.", wantsVerify ? code : null);
+    }
+
+    // Sends a code for "send it again" / "forgot password" without ever answering differently for an email
+    // that has an account: asked again within a minute -> nothing new is sent (the last code still works);
+    // the email could not be sent -> it is only written to the log. So nobody can find out who has an account.
+    private String sendCodeQuietly(User user, String purpose) {
+        if (otpService.sentRecently(user.getEmail(), purpose)) {
+            return otpService.latestValidCode(user.getEmail(), purpose);
+        }
+        try {
+            return otpService.sendCode(user.getEmail(), user.getName(), purpose, !user.isDemoAccount());
+        } catch (ResponseStatusException e) {
+            return null;        // EmailService already logged why
+        }
     }
 
     // ---------- login ----------
@@ -219,7 +244,10 @@ public class AuthService {
         loginGuard.rightPassword(user.getEmail(), ip);
 
         if (!user.isActive()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account is blocked. Please contact the admin.");
+            // app.admin.contact (an email address) is added when it is set, so the person knows whom to write to
+            String contact = adminContact.isBlank() ? "" : " at " + adminContact.trim();
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Your account is blocked. Please contact the admin" + contact + ".");
         }
 
         if (!user.isVerified()) {
@@ -242,8 +270,7 @@ public class AuthService {
         stopResetOnDemo();      // the same answer for every email, so it tells nobody who has an account
         Optional<User> found = userRepository.findByEmailIgnoreCase(form.email());
         if (found.isPresent()) {
-            User user = found.get();
-            otpService.sendCode(user.getEmail(), user.getName(), OtpService.RESET_PASSWORD, !user.isDemoAccount());
+            sendCodeQuietly(found.get(), OtpService.RESET_PASSWORD);
         }
         // the reset code is never sent back (no devCode): it must only arrive by email
         return message("If this email has an account, we sent a code to it.", null);

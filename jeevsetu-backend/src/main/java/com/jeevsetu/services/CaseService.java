@@ -123,10 +123,11 @@ public class CaseService {
         if ((lat == null) != (lng == null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Send both lat and lng.");
         }
-        if (lat != null && (lat < -90 || lat > 90 || lng < -180 || lng > 180)) {
+        // written as "not inside the range", so NaN (not a number) fails too: every comparison with NaN is false
+        if (lat != null && !(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, Forms.MSG_PLACE);
         }
-        if (radiusKm != null && (radiusKm < 1 || radiusKm > 500)) {
+        if (radiusKm != null && !(radiusKm >= 1 && radiusKm <= 500)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Radius must be 1-500 km.");
         }
     }
@@ -295,6 +296,9 @@ public class CaseService {
             animalOther = form.animalOther();
         }
 
+        // Lock my own user row until this SOS is saved. If I send several SOS at the same moment they now
+        // go one after the other, so the "5 open SOS" count below can't be passed by sending them together.
+        userRepository.lockById(me.getId());
         long openNow = caseRepository.countByReporterIdAndStatusAndRemovedFalse(me.getId(), CaseStatus.OPEN);
         if (openNow >= MAX_OPEN_SOS) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have 5 open SOS. Close one first.");

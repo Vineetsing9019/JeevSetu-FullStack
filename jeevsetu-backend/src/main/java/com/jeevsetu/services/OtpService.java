@@ -116,16 +116,20 @@ public class OtpService {
         if (otp.isUsed() || otp.getExpiresAt().isBefore(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Wrong or expired code.");
         }
+        // Count this try in the database FIRST, then look at the code. So even 40 guesses sent at the same
+        // moment get only 5 looks in total (the count is one UPDATE, see OtpCodeRepository.addTry).
+        if (otpCodeRepository.addTry(otp.getId(), MAX_TRIES) == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Too many tries. Ask for a new code.");
+        }
         if (!otp.getCode().equals(code)) {
-            otp.setAttempts(otp.getAttempts() + 1);
-            otpCodeRepository.save(otp);
-            if (otp.getAttempts() >= MAX_TRIES) {
+            if (otp.getAttempts() + 1 >= MAX_TRIES) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Too many tries. Ask for a new code.");
             }
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Wrong or expired code.");
         }
-
-        otp.setUsed(true);
-        otpCodeRepository.save(otp);
+        // one code = one use, even if it is sent twice at the same moment
+        if (otpCodeRepository.markUsed(otp.getId()) == 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Wrong or expired code.");
+        }
     }
 }

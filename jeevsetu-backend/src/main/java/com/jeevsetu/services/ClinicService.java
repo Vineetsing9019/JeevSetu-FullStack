@@ -88,6 +88,9 @@ public class ClinicService {
     // every admin change runs in one transaction (all saved, or nothing saved), like the other admin actions
     @Transactional
     public ClinicDto create(ClinicForm form) {
+        if (clinicRepository.existsByNameIgnoreCaseAndPhone(form.name(), form.phone())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This clinic is already in the list.");
+        }
         Clinic c = new Clinic();
         copy(form, c);
         return mapper.clinic(clinicRepository.save(c), null, null);
@@ -160,6 +163,9 @@ public class ClinicService {
 
     @Transactional
     public HelplineDto createHelpline(HelplineForm form) {
+        if (helplineRepository.existsByNameIgnoreCaseAndPhone(form.name(), form.phone())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This helpline is already in the list.");
+        }
         Helpline h = new Helpline();
         copy(form, h);
         return mapper.helpline(helplineRepository.save(h));

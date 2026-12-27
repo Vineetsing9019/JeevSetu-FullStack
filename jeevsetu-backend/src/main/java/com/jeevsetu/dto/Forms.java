@@ -20,7 +20,8 @@ public class Forms {
     public static final String PASSWORD = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{8,20}$";
     public static final String CODE = "^\\d{6}$";
     public static final String ANIMAL_OTHER = "^[A-Za-z][A-Za-z ]{1,39}$";
-    public static final String CLINIC_PHONE = "^[0-9+\\- ]{3,16}$";
+    // digits, +, - and spaces, 3-16 long, with at least 3 digits in it (so "- - -" is not a phone number)
+    public static final String CLINIC_PHONE = "^(?=(?:.*\\d){3})[0-9+\\- ]{3,16}$";
 
     // enum values (an exact word from the list)
     public static final String ANIMALS = "^(DOG|CAT|COW|GOAT|BIRD|MONKEY|HORSE|OTHER)$";
