@@ -1,5 +1,7 @@
 package com.jeevsetu;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDateTime;
@@ -54,6 +56,9 @@ public class DemoData implements CommandLineRunner {
     // true when the sample data is ready (read by WebConfig and /api/ping)
     public static volatile boolean ready = false;
 
+    // SLF4J logger: every line gets the time, the level (INFO / WARN / ERROR), this class and the request id
+    private static final Logger log = LoggerFactory.getLogger(DemoData.class);
+
     @Autowired private UserRepository userRepository;
     @Autowired private RescueCaseRepository caseRepository;
     @Autowired private CaseUpdateRepository updateRepository;
@@ -91,10 +96,9 @@ public class DemoData implements CommandLineRunner {
             // One transaction, so each SOS stays "managed" while we change it several times
             // (needed because of the @Version number check in RescueCase)
             transactionTemplate.executeWithoutResult(status -> addEverything());
-            System.out.println("JeevSetu: sample data ready (see README.md for the demo logins).");   // never print a password
+            log.info("Sample data ready (see README.md for the demo logins).");   // never log a password
         } catch (Exception e) {
-            System.out.println("JeevSetu: could not add the sample data: " + e);
-            e.printStackTrace();
+            log.error("Could not add the sample data", e);
         }
         ready = true;
     }
@@ -132,9 +136,9 @@ public class DemoData implements CommandLineRunner {
                 photoRepository.deleteAllInBatch();
                 addEverything();
             });
-            System.out.println("JeevSetu: nightly demo reset done.");
+            log.info("Nightly demo reset done.");
         } catch (Exception e) {
-            System.out.println("JeevSetu: nightly demo reset failed: " + e);
+            log.error("Nightly demo reset failed", e);
         } finally {
             ready = true;
         }
@@ -216,7 +220,7 @@ public class DemoData implements CommandLineRunner {
                 photos.put(name, photoService.saveBytes(in.readAllBytes()));
             } catch (IOException e) {
                 // a missing demo photo is not a reason to stop: that SOS just has no photo
-                System.out.println("JeevSetu: demo photo missing: " + name);
+                log.warn("Demo photo missing: {}", name);
             }
         }
     }

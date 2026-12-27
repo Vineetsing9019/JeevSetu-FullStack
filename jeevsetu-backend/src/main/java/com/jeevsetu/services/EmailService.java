@@ -1,5 +1,7 @@
 package com.jeevsetu.services;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -13,6 +15,9 @@ import jakarta.mail.internet.MimeMessage;
 // Sends real emails through Gmail (settings in application.properties / secret.properties)
 @Service
 public class EmailService {
+
+    // SLF4J logger: every line gets the time, the level (INFO / WARN / ERROR), this class and the request id
+    private static final Logger log = LoggerFactory.getLogger(EmailService.class);
 
     @Autowired
     private JavaMailSender mailSender;
@@ -32,7 +37,7 @@ public class EmailService {
     // Send now. If it fails, an error goes back (used for codes, the user must know).
     public void send(String to, String subject, String heading, String bodyHtml) {
         if (!isConfigured()) {
-            System.out.println("[EMAIL NOT SET UP] " + subject);       // no email address in the logs
+            log.info("Email not set up, not sent: {}", subject);       // no email address in the logs
             return;
         }
         try {
@@ -43,9 +48,9 @@ public class EmailService {
             helper.setSubject(subject);
             helper.setText(template(heading, bodyHtml), true);   // true = HTML email
             mailSender.send(message);
-            System.out.println("[EMAIL SENT] " + subject);
+            log.info("Email sent: {}", subject);
         } catch (Exception e) {
-            System.out.println("[EMAIL FAILED] " + subject + " | " + e.getMessage());
+            log.warn("Email failed: {} | {}", subject, e.getMessage());
             throw new RuntimeException("Could not send the email. Please try again in a minute.");
         }
     }
@@ -59,7 +64,7 @@ public class EmailService {
         try {
             send(user.getEmail(), subject, heading, bodyHtml);
         } catch (RuntimeException e) {
-            // already printed in the console
+            // already written to the log
         }
     }
 

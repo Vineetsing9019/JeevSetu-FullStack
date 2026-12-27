@@ -1,5 +1,7 @@
 package com.jeevsetu.services;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -24,6 +26,9 @@ public class OtpService {
     private static final int MAX_TRIES = 5;
 
     private final SecureRandom random = new SecureRandom();
+
+    // SLF4J logger: every line gets the time, the level (INFO / WARN / ERROR), this class and the request id
+    private static final Logger log = LoggerFactory.getLogger(OtpService.class);
 
     @Autowired
     private OtpCodeRepository otpCodeRepository;
@@ -82,7 +87,7 @@ public class OtpService {
 
         // on your own PC only: without Gmail set up (or for demo accounts) the code is printed here for testing
         if (printCode && (!sendEmail || !emailService.isConfigured())) {
-            System.out.println("======== Code for " + email + " (" + purpose + "): " + code + " ========");
+            log.info("======== Code for {} ({}): {} ========", email, purpose, code);
         }
 
         if (sendEmail) {

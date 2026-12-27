@@ -17,7 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.jeevsetu.dto.Dtos.CaseDetailsDto;
 import com.jeevsetu.dto.Dtos.CaseDto;
+import com.jeevsetu.dto.Dtos.FlagResultDto;
+import com.jeevsetu.dto.Dtos.SentDto;
 import com.jeevsetu.dto.Dtos.ClinicDto;
 import com.jeevsetu.dto.Dtos.UpdateDto;
 import com.jeevsetu.dto.Forms;
@@ -229,7 +232,7 @@ public class CaseService {
 
     // GET /api/cases/{id}: the case, its timeline and the 3 nearest clinics
     @Transactional(readOnly = true)
-    public Map<String, Object> details(Long id, User viewer, Double lat, Double lng) {
+    public CaseDetailsDto details(Long id, User viewer, Double lat, Double lng) {
         checkPlace(lat, lng, null);
         RescueCase c = load(id);
         if (c.isRemoved() && !(isReporter(c, viewer) || isAdmin(viewer))) {
@@ -241,11 +244,8 @@ public class CaseService {
             updates.add(mapper.update(u, viewer));
         }
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("case", mapper.caseDto(c, viewer, lat, lng));
-        body.put("updates", updates);
-        body.put("nearClinics", nearestClinics(c.getLatitude(), c.getLongitude(), 3));
-        return body;
+        return new CaseDetailsDto(mapper.caseDto(c, viewer, lat, lng), updates,
+                nearestClinics(c.getLatitude(), c.getLongitude(), 3));
     }
 
     // the nearest clinics to a place, with the distance from that place.
@@ -289,7 +289,7 @@ public class CaseService {
 
     // POST /api/cases
     @Transactional
-    public Map<String, Object> create(User me, CaseForm form, MultipartFile photo) {
+    public SentDto create(User me, CaseForm form, MultipartFile photo) {
         Animal animal = parse(Animal.class, form.animal());
         String animalOther = null;
         if (animal == Animal.OTHER) {
@@ -343,11 +343,8 @@ public class CaseService {
         // the admin sees new SOS on the dashboard, and gets this alert only when they are near, like anyone.)
         int alerted = alertNearby(c, "New SOS near you: ", null);
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("case", mapper.caseDto(c, me, null, null));
-        body.put("alerted", alerted);
-        body.put("similarId", similarId);       // null = nobody reported the same animal at this spot in the last hour
-        return body;
+        // similarId null = nobody reported the same animal at this spot in the last hour
+        return new SentDto(mapper.caseDto(c, me, null, null), alerted, similarId);
     }
 
     // Tells the people whose saved place is within 10 km of the SOS: "<start><title> (x km)".
@@ -662,7 +659,7 @@ public class CaseService {
 
     // POST /api/cases/{id}/flag: "Report as fake" (one per person)
     @Transactional
-    public Map<String, Object> flag(Long id, User me, FlagForm form) {
+    public FlagResultDto flag(Long id, User me, FlagForm form) {
         RescueCase c = loadActive(id);
         if (isReporter(c, me)) {
             throw forbidden("You reported this SOS, so you can't report it as fake.");
@@ -682,10 +679,7 @@ public class CaseService {
         flagRepository.save(new CaseFlag(c, me, form == null ? null : form.reason()));
         notificationService.notifyAdmins("An SOS was reported as fake: " + c.getTitle() + " (" + c.getCode() + ").", link(c));
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("message", "Thanks. The admin will check this SOS.");
-        body.put("flagCount", 0);        // the real count is only for the admin
-        return body;
+        return new FlagResultDto("Thanks. The admin will check this SOS.", 0);     // the real count is only for the admin
     }
 
     // =====================================================================

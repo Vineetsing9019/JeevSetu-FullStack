@@ -20,7 +20,10 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.jeevsetu.dto.Dtos.CaseDetailsDto;
 import com.jeevsetu.dto.Dtos.CaseDto;
+import com.jeevsetu.dto.Dtos.FlagResultDto;
+import com.jeevsetu.dto.Dtos.SentDto;
 import com.jeevsetu.dto.Dtos.UpdateDto;
 import com.jeevsetu.dto.Forms.AtVetForm;
 import com.jeevsetu.dto.Forms.CaseForm;
@@ -81,7 +84,7 @@ public class CaseController {
 
     @Operation(summary = "One SOS with its updates and nearest clinics")
     @GetMapping("/api/cases/{id}")
-    public Map<String, Object> details(@PathVariable Long id,
+    public CaseDetailsDto details(@PathVariable Long id,
                                        @RequestParam(required = false) Double lat,
                                        @RequestParam(required = false) Double lng) {
         return caseService.details(id, currentUser.getOrNull(), lat, lng);
@@ -98,7 +101,7 @@ public class CaseController {
     @Operation(summary = "Send an SOS (multipart form, optional photo)")
     @PostMapping("/api/cases")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, Object> create(@Valid @ModelAttribute CaseForm form,
+    public SentDto create(@Valid @ModelAttribute CaseForm form,
                                       @RequestParam(value = "photo", required = false) MultipartFile photo) {
         return caseService.create(currentUser.get(), form, photo);
     }
@@ -159,7 +162,7 @@ public class CaseController {
     // the body is optional: { "reason": "..." }
     @Operation(summary = "Report an SOS as fake")
     @PostMapping("/api/cases/{id}/flag")
-    public Map<String, Object> flag(@PathVariable Long id, @Valid @RequestBody(required = false) FlagForm form) {
+    public FlagResultDto flag(@PathVariable Long id, @Valid @RequestBody(required = false) FlagForm form) {
         return caseService.flag(id, currentUser.get(), form);
     }
 }

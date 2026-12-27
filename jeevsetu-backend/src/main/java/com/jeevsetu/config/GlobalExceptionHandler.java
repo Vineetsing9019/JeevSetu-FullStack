@@ -1,5 +1,7 @@
 package com.jeevsetu.config;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.lang.reflect.RecordComponent;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -35,6 +37,9 @@ import com.jeevsetu.services.PhotoService;
 // Never a stack trace.
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    // SLF4J logger: every line gets the time, the level (INFO / WARN / ERROR), this class and the request id
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // true only on the public online demo (smaller photo limit there)
     @Value("${app.demo.show-code:false}")
@@ -174,8 +179,7 @@ public class GlobalExceptionHandler {
     // anything else: log it for us, plain message for the user
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ProblemDetail> handleAny(Exception e) {
-        System.out.println("[ERROR] " + e);
-        e.printStackTrace();
+        log.error("Unexpected error", e);       // the stack trace goes to the log, never to the user
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Please try again.");
     }
 }

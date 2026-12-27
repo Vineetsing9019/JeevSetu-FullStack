@@ -92,8 +92,9 @@ public class SecurityConfig {
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
-        // let React read "Retry-After" on a 429 (too many requests), to say how long to wait
-        config.setExposedHeaders(List.of("Retry-After"));
+        // let React read "Retry-After" on a 429 (too many requests), to say how long to wait,
+        // and "X-Request-Id" (the id of this request in the server log)
+        config.setExposedHeaders(List.of("Retry-After", RequestIdFilter.HEADER));
         config.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

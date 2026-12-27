@@ -2,6 +2,8 @@ package com.jeevsetu.dto;
 
 import java.time.LocalDateTime;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 // What the API sends back to React (the JSON shapes in docs/API.md section 2).
 // We never send the database objects themselves, so passwords and private details can't leak.
 public class Dtos {
@@ -55,6 +57,21 @@ public class Dtos {
     // canDelete = the person asking may delete this line (their own update, or any update for the admin)
     public record UpdateDto(Long id, PersonDto user, String text, String photoUrl, String type, LocalDateTime createdAt,
             boolean canDelete) {
+    }
+
+    // GET /api/cases/{id}: the SOS, its timeline and the 3 nearest clinics.
+    // "case" is a Java keyword, so the field is called sos here and named "case" in the JSON.
+    public record CaseDetailsDto(@JsonProperty("case") CaseDto sos, java.util.List<UpdateDto> updates,
+            java.util.List<ClinicDto> nearClinics) {
+    }
+
+    // POST /api/cases: the new SOS, how many people nearby were told, and (or null) the id of an SOS
+    // about the same animal at the same spot in the last hour
+    public record SentDto(@JsonProperty("case") CaseDto sos, int alerted, Long similarId) {
+    }
+
+    // POST /api/cases/{id}/flag (flagCount is always 0 here: the real count is only for the admin)
+    public record FlagResultDto(String message, int flagCount) {
     }
 
     // 2.5
