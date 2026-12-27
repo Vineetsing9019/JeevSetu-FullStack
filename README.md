@@ -36,7 +36,7 @@ Notes about the online demo:
   lock the admin out. **Password reset is off for every account there**, because the demo cannot send emails and
   a reset code must never be shown on screen. Everything else works for accounts you register there.
 - The online demo uses an in-memory database with the same sample data. It resets whenever the server restarts
-  and **every night at 3:30 am**. Photos there can be up to 2 MB (5 MB on your own PC).
+  and **every night at 3:30 am**. Photos there can be up to 600 KB and the newest 50 are kept (5 MB on your own PC).
 - More in [Limits of the free demo](#limits-of-the-free-demo).
 - How it is hosted: the React site is on **GitHub Pages** (built by `.github/workflows/pages.yml`), and the
   Spring Boot API runs on **Render** (`render.yaml`, `jeevsetu-backend/Dockerfile`, profile `demo`).
@@ -121,7 +121,8 @@ red = emergency / needs help, amber = someone is going, blue = at the vet, green
 | Background jobs | Spring `@Scheduled`: frees an SOS when the helper does not reach, closes old ones, puts the demo data back at night |
 | Validation | Jakarta Bean Validation (`@NotBlank`, `@Pattern`, `@Size` ...) |
 | Email | Spring Mail with Gmail SMTP (6-digit codes) |
-| Database | MySQL 8 (photos are stored inside MySQL as LONGBLOB) |
+| Database | MySQL 8 (photos are stored inside MySQL as LONGBLOB); schema built and versioned by Flyway migrations |
+| Caching & health | Caffeine cache for hot reads (clinics, helplines), Spring Boot Actuator `/actuator/health`, request id in every log line + `X-Request-Id` header |
 | Online demo | GitHub Pages (React, installable PWA that opens offline) + Render (Spring Boot, H2 in-memory, MySQL mode) |
 | API docs | springdoc-openapi: OpenAPI 3.1 + Swagger UI, JWT "Authorize" button |
 | Tests | JUnit 5, Mockito, AssertJ, Spring MockMvc (+ a Postman collection) |
@@ -320,7 +321,7 @@ Without Gmail the app still works on your PC: the code is printed in the STS con
 
 ## Database tables
 
-Created automatically by JPA (`ddl-auto=update`):
+Built and versioned by **Flyway** (the numbered SQL files in `src/main/resources/db/migration/`: `V1__baseline.sql`, `V2__…`). On MySQL the app runs with `ddl-auto=validate` (Hibernate only checks the tables match the entities, Flyway owns the schema); `baseline-on-migrate` lets an older pre-Flyway database adopt the migrations without losing data. The H2 demo and tests keep `ddl-auto=create` with Flyway off.
 
 | Table | What it stores |
 |---|---|
@@ -330,9 +331,10 @@ Created automatically by JPA (`ddl-auto=update`):
 | `case_flags` | "reported as fake" (one per person per SOS) |
 | `clinics` | vet clinics: type, area, address, phone, lat/lng, open 24x7 |
 | `helplines` | helpline numbers by city ("All India" for everyone) |
-| `photos` | the photo bytes (LONGBLOB, max 5 MB; 2 MB on the online demo) |
+| `photos` | the photo bytes (LONGBLOB, max 5 MB on your own MySQL; 600 KB on the online demo) |
 | `notifications` | messages shown under the bell |
 | `otp_codes` | email, 6-digit code, purpose, expiry time, wrong tries |
+| `flyway_schema_history` | Flyway's own record of which migrations have run |
 
 ```mermaid
 erDiagram
@@ -501,7 +503,7 @@ Both sides use the same patterns and the same words.
 | Fake-report reason | up to 200 characters (optional) | |
 | Remove reason (admin) | 3 to 200 characters | Write a reason (3-200 characters). |
 | Clinic form (admin) | name 3-80, area 2-40, address 5-200, city, phone | |
-| Photo | JPG, PNG or WEBP (checked by the first bytes of the file), max 5 MB (2 MB on the online demo) | Photo must be a JPG, PNG or WEBP image. |
+| Photo | JPG, PNG or WEBP (checked by the first bytes of the file), max 5 MB (600 KB on the online demo) | Photo must be a JPG, PNG or WEBP image. |
 
 Login always says **"Wrong email or password."**, for a wrong password and for an unknown email.
 
@@ -572,18 +574,22 @@ The parts of this project that go beyond saving and listing rows, and where each
 
 | Test class | Tests | What it checks |
 |---|---|---|
-| `CaseServiceTest` | 15 | SOS steps help, reached, release and close: the right status change, 403 for the wrong person, 409 for the wrong step or a removed SOS, 404 |
-| `ApiSecurityTest` | 8 | Public reads, 401 without a token, 403 on admin pages for a user, login errors, the help flow over HTTP, 400 messages without stack traces |
+| `CaseServiceTest` | 20 | SOS steps help, reached, release and close: the right status change, 403 for the wrong person, 409 for the wrong step or a removed SOS, 404, the auto-release time (`releaseAt`) |
+| `CaseRulesTest` | 13 | SOS rules: input checks, the duplicate "same animal, same spot within an hour" guard, at most 2 "going" per person, who may post or delete a timeline update |
+| `ApiSecurityTest` | 9 | Public reads, 401 without a token, 403 on admin pages for a user, login errors, the help flow over HTTP, 400 messages without stack traces, security response headers |
 | `GeoUtilTest` | 8 | Haversine distance (known values, both directions), the nearby search box, rounding, unknown places |
+| `EdgeCasesTest` | 8 | Edge cases across the API: odd input, boundary values, paging limits and error shapes |
 | `DemoSafetyTest` | 7 | Online demo rules: password reset is off, the sample admin can never be locked out, the admin sees masked details of visitors, sample data is protected, the auto-release job, the nightly reset |
+| `RateLimitTest` | 6 | The per-IP limits for login, code requests and reads (429 after too many), using the real client IP behind a proxy |
+| `PhotoServiceTest` | 6 | The demo photo rules: the 600 KB limit, only the newest 50 visitor photos are kept, nothing is deleted under the limit |
 | `AuthFlowTest` | 6 | Sign-up with the code, expired and wrong codes, the 5-wrong-passwords lock (never for sample accounts on the demo), who sees the contact card over HTTP |
+| `CaseTimeoutJobTest` | 4 | The scheduled job: a helper who does not reach is released at `releaseAt`, an SOS with no change for 7 days is closed (EXPIRED) |
 | `NormalModeTest` | 3 | Real-email mode (demo switch off): no code is shown on screen for sign-up or forgot password, and the admin sees full details |
-| `RateLimitTest` | 3 | The per-IP limits for login, code requests and reads: 429 after too many requests |
 | `CaseMapperContactTest` | 3 | The contact card: reporter and helper see each other's phone only while the rescue is on, nobody else does |
-| `CaseTimeoutJobTest` | 3 | The scheduled job: a helper who does not reach in 60 minutes is released, an SOS with no change for 7 days is closed (EXPIRED) |
-| `PhotoServiceTest` | 3 | The demo photo rules: the 2 MB limit, only the newest 150 visitor photos are kept, nothing is deleted under the limit |
+| `LoginGuardTest` | 2 | The login lock counts per email **and** IP, so a stranger cannot lock a real user out |
+| `FirstHelperWinsTest` | 2 | Two people tap "I'm going" at the same moment: the first one wins (optimistic locking), the second gets 409 |
 
-**59 tests in 10 classes** (JUnit 5, Mockito and Spring MockMvc on an in-memory H2 database, so no MySQL is needed).
+**97 tests in 14 classes** (JUnit 5, Mockito and Spring MockMvc on an in-memory H2 database, so no MySQL is needed).
 The CI workflow also builds the React site and runs `docker compose build` + `up` to check the whole stack starts.
 
 **API (Postman):** [48 requests with 50 checks](docs/postman/), run with the Postman CLI against the local API or the online demo.
@@ -606,7 +612,7 @@ The online demo costs nothing to run, so it has honest limits:
 - **The data is not kept.** The demo uses an in-memory H2 database (MySQL mode) with sample data. It comes back
   to the sample data on every restart and every night at 3:30 am.
 - **No emails.** The free host blocks SMTP, so the sign-up code is shown on screen and password reset is off.
-- **Smaller photos:** up to 2 MB each, and only the newest 150 visitor photos are kept (sample photos always stay).
+- **Smaller photos:** up to 600 KB each, and only the newest 50 visitor photos are kept (sample photos always stay).
 
 A real launch needs MySQL (the default profile already uses it) and an always-on server with a mail account.
 

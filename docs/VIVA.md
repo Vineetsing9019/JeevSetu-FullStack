@@ -141,10 +141,24 @@ not from its name, so a renamed file is refused. Open: `B/services/PhotoService.
 `cron` runs at a clock time (the demo data reset: every night at 3:30 am).
 Open: `B/services/CaseTimeoutJob.java`, `B/DemoData.java`.
 
+**How are the MySQL tables created and changed? What does Flyway do?**
+On real MySQL the tables are made by Flyway, not by Hibernate: the numbered SQL files in
+`src/main/resources/db/migration` (`V1__baseline.sql`, then `V2__...`). On every start Flyway runs the
+files it has not run yet and records them in a `flyway_schema_history` table, so the schema moves forward
+one version at a time and the same change never runs twice. `baseline-on-migrate=true` lets Flyway adopt a
+database that already had tables from an older version (it marks it at `baseline-version=1` and then applies
+V2 onward). Hibernate is set to `ddl-auto=validate`, so it only checks that the entities match the tables
+Flyway built and never alters the schema itself. The H2 demo is the opposite: Flyway is off and
+`ddl-auto=create` builds throwaway tables each start, because that database is wiped on every restart anyway.
+Open: `jeevsetu-backend/src/main/resources/db/migration/`, `application.properties` (the `spring.flyway.*`
+and `ddl-auto` lines), `application-demo.properties`.
+
 ---
 
 ## Free hosting, in one breath
 
 The API is on Render's free plan: 512 MB memory, sleeps after 15 minutes idle, 1 to 2 minutes to wake.
 The demo database is H2 in memory, so data resets on restart and every night. The React site is on
-GitHub Pages. A real launch needs MySQL and an always-on server.
+GitHub Pages. A real launch needs a persistent MySQL (its schema is already managed by Flyway) and an
+always-on server. A host/uptime monitor can watch `/actuator/health`, and every reply carries an
+`X-Request-Id` header so one request can be followed through the logs.

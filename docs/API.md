@@ -92,7 +92,8 @@ No email, phone or address of the reporter or helper is ever public.
   "distanceKm": 1.2,
   "createdAt": "...", "updatedAt": "...",
   "goingAt": null, "reachedAt": null, "atVetAt": null, "safeAt": null, "closedAt": null,
-  "contact": null                     // { "role": "helper"|"reporter", "name": "Amit Shah", "phone": "9000000002" }: only for the reporter (gets the helper) and the helper (gets the reporter), only while GOING or AT_VET
+  "contact": null,                    // { "role": "helper"|"reporter", "name": "Amit Shah", "phone": "9000000002" }: only for the reporter (gets the helper) and the helper (gets the reporter), only while GOING or AT_VET
+  "releaseAt": null                   // when the server will auto-free this SOS if the helper goes quiet (null unless GOING/AT_VET). Before reaching: 60 min from "I'm going", +60 per helper update, never past 2 h. After "reached": 3 h, never past 6 h
 }
 ```
 
@@ -103,7 +104,8 @@ No email, phone or address of the reporter or helper is ever public.
   "text": "Reached. It is near the tea stall.",
   "photoUrl": "/api/photos/12",       // or null
   "type": "UPDATE",                    // UPDATE (person wrote it) | STATUS (system line, e.g. "Amit is going to help")
-  "createdAt": "..."
+  "createdAt": "...",
+  "canDelete": true                    // true only for the author of this update or an ADMIN; the UI shows a delete action on those rows (DELETE /api/cases/{id}/updates/{updateId})
 }
 ```
 
@@ -127,7 +129,8 @@ UI rule: when `demo` is true or the phone contains `X`, show "Demo clinic" and n
 
 ### 2.7 NotificationDto
 ```json
-{ "id": 5, "message": "Priya is going to help your Dog · Bleeding SOS.", "link": "/case/42", "seen": false, "createdAt": "..." }
+{ "id": 5, "message": "Priya is going to help your Dog · Bleeding SOS.", "link": "/case/42", "seen": false, "createdAt": "...",
+  "caseStatus": "GOING" }   // status of the linked case at read time (OPEN|GOING|AT_VET|SAFE|CLOSED), or null if the notification is not about a case; lets the list grey out ones already resolved
 ```
 
 ### 2.8 AuthResponse
@@ -143,8 +146,11 @@ When `app.demo.show-code=true` (Render free blocks SMTP), every response that "s
 | Method | Path | Auth | Response |
 |---|---|---|---|
 | GET | `/api/ping` | public | 200 `{ "message": "JeevSetu API is running", "ready": true }` (`ready` false while demo data loads) |
+| GET | `/actuator/health` | public | 200 `{ "status": "UP" }` when the app and database answer, else 503 `{ "status": "DOWN" }`. No details are exposed; every other Actuator endpoint is closed. For a host/uptime monitor |
 
 `/api/ping` is never blocked by the 503 "starting up" filter. While demo data loads, every other `/api/**` returns 503.
+
+**Every response carries an `X-Request-Id` header** (an 8-character id, also written on each server log line via MDC), so one request can be traced through the logs.
 
 ## 4. Auth (`/api/auth`, all public)
 
@@ -172,7 +178,7 @@ When `app.demo.show-code=true` (Render free blocks SMTP), every response that "s
 
 | Method | Path | Auth | Query | Response |
 |---|---|---|---|---|
-| GET | `/api/cases` | public | `lat`, `lng` (optional, together), `status` = `ACTIVE` (default: OPEN+GOING+AT_VET) \| `ALL` \| `OPEN` \| `GOING` \| `AT_VET` \| `SAFE` \| `CLOSED`, `radiusKm` (optional, 1-500, needs lat/lng), `animal` (optional enum) | `CaseDto[]`. Removed cases are never in this list. With lat/lng: sorted EMERGENCY first, then nearest. Without: newest first |
+| GET | `/api/cases` | public | `lat`, `lng` (optional, together), `status` = `ACTIVE` (default: OPEN+GOING+AT_VET) \| `ALL` \| `OPEN` \| `GOING` \| `AT_VET` \| `SAFE` \| `CLOSED`, `radiusKm` (optional, 1-500, needs lat/lng), `animal` (optional enum), `page` (from 0), `size` (rows per page, default 50, max 100) | `CaseDto[]`. Removed cases are never in this list. With lat/lng: sorted EMERGENCY first, then nearest. Without: newest first |
 | GET | `/api/cases/counts` | public | `lat`, `lng`, `radiusKm` (all optional) | `{ "open": 5, "going": 3, "atVet": 2, "safe": 6, "closed": 3 }` within the radius (for the Nearby segment counts and the Home tab badge) |
 | GET | `/api/cases/my` | USER | - | `CaseDto[]` I reported, newest `updatedAt` first, removed ones included |
 | GET | `/api/cases/helping` | USER | - | `CaseDto[]` where I am the helper, newest `updatedAt` first |
@@ -201,9 +207,11 @@ When `app.demo.show-code=true` (Render free blocks SMTP), every response that "s
 
 Response 201:
 ```json
-{ "case": CaseDto, "alerted": 4 }
+{ "case": CaseDto, "alerted": 4, "similarId": 41 }
 ```
 `alerted` = number of other active users whose saved location is within 10 km (Haversine). Each of them gets a notification "New SOS near you: Dog · Bleeding (1.2 km)". Admins get one too. A STATUS update "SOS sent" is added.
+
+`similarId` = the id of an active SOS for the same animal type within 100 m, reported in the last hour, or `null`. The SOS is still created either way (two people may see two animals); the frontend only uses it to ask "Someone just reported this animal — open that SOS instead?" to avoid duplicates.
 
 Limit: a user may have at most 5 OPEN cases at once, else 409 `"You already have 5 open SOS. Close one first."`.
 
@@ -220,6 +228,7 @@ The case must not be removed (409 `"This SOS was removed by the admin."`). Each 
 | PUT | `/api/cases/{id}/safe` | the reporter, the helper or ADMIN | GOING or AT_VET | status SAFE, safeAt = now, safeNote saved | `{ "note": "Wound cleaned, back on its street." }` (optional, max 300) |
 | PUT | `/api/cases/{id}/close` | the reporter or ADMIN | OPEN | status CLOSED, closedAt = now | `{ "reason": "ANIMAL_GONE" }` (ALREADY_HELPED\|ANIMAL_GONE\|WRONG_REPORT\|OTHER) |
 | POST | `/api/cases/{id}/updates` | any USER | OPEN, GOING or AT_VET | adds an UPDATE row, case.updatedAt = now. Multipart: `text` (required, 2-500), `photo` (optional, same rules as 6.2). Returns **UpdateDto** (201) | multipart |
+| DELETE | `/api/cases/{id}/updates/{updateId}` | the author of the update or ADMIN | any status | deletes that timeline row (only `type` UPDATE; its photo goes too). If the admin deletes someone else's, the writer is notified. Returns 200 `{ "message": "Update deleted." }`. 404 `"Update not found."`; 409 `"This line is part of the SOS history and can't be deleted."` for a STATUS line; 403 `"Only the person who wrote this update or the admin can delete it."` | — |
 | POST | `/api/cases/{id}/flag` | anyone except the reporter and ADMIN | any status | one CaseFlag per user, flagCount + 1, admins notified. Returns `{ "message": "Thanks. The admin will check this SOS.", "flagCount": 0 }` (flagCount 0 for non-admin as in 2.3). 409 `"You already reported this SOS."`; 409 `"The admin already checked this SOS."` when reviewed = true; 403 for own case | `{ "reason": "Looks fake" }` (optional, max 200) |
 
 Wrong person: 403 `"Only the helper can do this."` / `"Only the reporter can do this."`. Wrong state: 409 with a plain reason, e.g. `"This SOS is already safe."`.
@@ -228,7 +237,7 @@ Wrong person: 403 `"Only the helper can do this."` / `"Only the reporter can do 
 
 | Method | Path | Auth | Response |
 |---|---|---|---|
-| GET | `/api/photos/{id}` | public | Image bytes, `Content-Type` as stored, `Cache-Control: max-age=2592000, public`. 404 if missing |
+| GET | `/api/photos/{id}` | public | Image bytes, `Content-Type` as stored, `Cache-Control: max-age=2592000, public`. `?size=thumb` returns a small JPEG copy (short side 160 px) with a 1-year cache + `ETag` for lists. 404 if missing |
 
 Photos are uploaded only through `POST /api/cases` and `POST /api/cases/{id}/updates`. Stored in the `photos` table (LONGBLOB). JSON never contains photo bytes, only `photoUrl`.
 
