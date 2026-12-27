@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import com.jeevsetu.models.CaseStatus;
 import com.jeevsetu.models.RescueCase;
@@ -71,9 +72,34 @@ public interface RescueCaseRepository extends JpaRepository<RescueCase, Long> {
     @Query("update RescueCase c set c.photoId = null where c.photoId in :ids")
     int clearPhotos(List<Long> ids);
 
-    // CaseTimeoutJob: helpers who said "I'm going" before this time and never reached (sample SOS skipped)
+    // CaseTimeoutJob: SOS whose helper went quiet (releaseAt has passed). Sample SOS are skipped.
+    // Rows saved before releaseAt existed have none, so for them the old rule is used: going for over an hour.
     @EntityGraph(attributePaths = { "reporter", "helper" })
-    List<RescueCase> findByRemovedFalseAndDemoFalseAndStatusAndReachedFalseAndGoingAtBefore(CaseStatus status, LocalDateTime time);
+    @Query("select c from RescueCase c where c.removed = false and c.demo = false "
+            + "and c.status = com.jeevsetu.models.CaseStatus.GOING "
+            + "and (c.releaseAt < :now or (c.releaseAt is null and c.goingAt < :hourAgo))")
+    List<RescueCase> findHelpersToRelease(@Param("now") LocalDateTime now, @Param("hourAgo") LocalDateTime hourAgo);
+
+    // how many SOS this person is on the way to right now (said "I'm going", not reached yet)
+    long countByHelperIdAndStatusAndReachedFalseAndRemovedFalse(Long helperId, CaseStatus status);
+
+    // every SOS this person is on the way to or at (used when the admin blocks them)
+    @EntityGraph(attributePaths = { "reporter", "helper" })
+    List<RescueCase> findByHelperIdAndStatusAndRemovedFalse(Long helperId, CaseStatus status);
+
+    // These three change one column with a plain UPDATE. They do NOT add 1 to the @Version number,
+    // so a flag or a timeline update never makes a helper's "I'm going" fail with 409.
+    @Modifying
+    @Query("update RescueCase c set c.flagCount = c.flagCount + 1 where c.id = :id")
+    int addFlag(@Param("id") Long id);
+
+    @Modifying
+    @Query("update RescueCase c set c.updatedAt = :now where c.id = :id")
+    int touch(@Param("id") Long id, @Param("now") LocalDateTime now);
+
+    @Modifying
+    @Query("update RescueCase c set c.releaseAt = :releaseAt where c.id = :id")
+    int moveRelease(@Param("id") Long id, @Param("releaseAt") LocalDateTime releaseAt);
 
     // CaseTimeoutJob: SOS with no change since this time (sample SOS skipped)
     @EntityGraph(attributePaths = { "reporter" })

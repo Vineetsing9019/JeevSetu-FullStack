@@ -15,7 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -30,13 +29,14 @@ import com.jeevsetu.models.User;
 import com.jeevsetu.repositories.CaseUpdateRepository;
 import com.jeevsetu.repositories.RescueCaseRepository;
 
-// The @Scheduled job: a helper who didn't reach in 60 minutes is released, an SOS open for 7 days is closed
+// The @Scheduled job: a helper who went quiet is released, an SOS open for 7 days is closed
 @ExtendWith(MockitoExtension.class)
 class CaseTimeoutJobTest {
 
     @Mock private RescueCaseRepository caseRepository;
     @Mock private CaseUpdateRepository updateRepository;
     @Mock private NotificationService notificationService;
+    @Mock private CaseService caseService;
 
     @InjectMocks
     private CaseTimeoutJob job;
@@ -69,26 +69,37 @@ class CaseTimeoutJobTest {
     }
 
     @Test
-    @DisplayName("GOING for more than 60 minutes without reaching -> OPEN again, helper cleared, both told")
+    @DisplayName("a helper who did not reach in time: the SOS is opened again and both people are told")
     void releasesLateHelper() {
         RescueCase c = sos(CaseStatus.GOING);
         c.setHelper(helper);
         c.setGoingAt(now.minusMinutes(75));
-        when(caseRepository.findByRemovedFalseAndDemoFalseAndStatusAndReachedFalseAndGoingAtBefore(
-                CaseStatus.GOING, now.minusMinutes(60))).thenReturn(List.of(c));
+        c.setReleaseAt(now.minusMinutes(15));
+        when(caseRepository.findHelpersToRelease(now, now.minusMinutes(60))).thenReturn(List.of(c));
         when(caseRepository.findByRemovedFalseAndDemoFalseAndStatusAndUpdatedAtBefore(eq(CaseStatus.OPEN), any()))
                 .thenReturn(List.of());
 
         assertThat(job.runAt(now)).isEqualTo(1);
 
-        assertThat(c.getStatus()).isEqualTo(CaseStatus.OPEN);
-        assertThat(c.getHelper()).isNull();
-        assertThat(c.getGoingAt()).isNull();
-        ArgumentCaptor<CaseUpdate> line = ArgumentCaptor.forClass(CaseUpdate.class);
-        verify(updateRepository).save(line.capture());
-        assertThat(line.getValue().getText()).isEqualTo("Released automatically: the helper didn't reach in 60 minutes");
+        verify(caseService).reopen(c, helper, "Released automatically: the helper didn't reach in time");
         verify(notificationService).notify(eq(reporter), anyString(), eq("/case/7"));
         verify(notificationService).notify(eq(helper), anyString(), eq("/case/7"));
+    }
+
+    @Test
+    @DisplayName("a helper who reached and then said nothing for hours is released too (the SOS is never stuck)")
+    void releasesSilentHelperAfterReaching() {
+        RescueCase c = sos(CaseStatus.GOING);
+        c.setHelper(helper);
+        c.setReached(true);
+        c.setReleaseAt(now.minusMinutes(1));
+        when(caseRepository.findHelpersToRelease(eq(now), any())).thenReturn(List.of(c));
+        when(caseRepository.findByRemovedFalseAndDemoFalseAndStatusAndUpdatedAtBefore(eq(CaseStatus.OPEN), any()))
+                .thenReturn(List.of());
+
+        assertThat(job.runAt(now)).isEqualTo(1);
+
+        verify(caseService).reopen(c, helper, "Released automatically: no news from the helper for a long time");
     }
 
     @Test
@@ -96,8 +107,7 @@ class CaseTimeoutJobTest {
     void closesOldOpenSos() {
         RescueCase c = sos(CaseStatus.OPEN);
         c.setUpdatedAt(now.minusDays(8));
-        when(caseRepository.findByRemovedFalseAndDemoFalseAndStatusAndReachedFalseAndGoingAtBefore(eq(CaseStatus.GOING), any()))
-                .thenReturn(List.of());
+        when(caseRepository.findHelpersToRelease(any(), any())).thenReturn(List.of());
         when(caseRepository.findByRemovedFalseAndDemoFalseAndStatusAndUpdatedAtBefore(CaseStatus.OPEN, now.minusDays(7)))
                 .thenReturn(List.of(c));
 
@@ -112,8 +122,7 @@ class CaseTimeoutJobTest {
     @Test
     @DisplayName("nothing too old: nothing changes and nobody is told")
     void nothingToDo() {
-        when(caseRepository.findByRemovedFalseAndDemoFalseAndStatusAndReachedFalseAndGoingAtBefore(eq(CaseStatus.GOING), any()))
-                .thenReturn(List.of());
+        when(caseRepository.findHelpersToRelease(any(), any())).thenReturn(List.of());
         when(caseRepository.findByRemovedFalseAndDemoFalseAndStatusAndUpdatedAtBefore(eq(CaseStatus.OPEN), any()))
                 .thenReturn(List.of());
 

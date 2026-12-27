@@ -41,7 +41,9 @@ public class Dtos {
             boolean demo, Double distanceKm,
             LocalDateTime createdAt, LocalDateTime updatedAt, LocalDateTime goingAt, LocalDateTime reachedAt,
             LocalDateTime atVetAt, LocalDateTime safeAt, LocalDateTime closedAt,
-            ContactDto contact) {
+            ContactDto contact,
+            // only while someone is going: when the SOS opens again by itself if the helper goes quiet (else null)
+            LocalDateTime releaseAt) {
     }
 
     // Inside a CaseDto: the other person's name and phone, so the reporter and the helper can call or WhatsApp.

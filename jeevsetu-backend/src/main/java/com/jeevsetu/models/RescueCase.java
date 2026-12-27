@@ -112,6 +112,9 @@ public class RescueCase {
     private LocalDateTime updatedAt = LocalDateTime.now().withNano(0);
     private LocalDateTime goingAt;
     private LocalDateTime reachedAt;
+    // If the helper goes quiet, the SOS opens again by itself at this time (CaseTimeoutJob).
+    // Set by "I'm going" (60 minutes), moved later by the helper's updates and by "I've reached".
+    private LocalDateTime releaseAt;
     private LocalDateTime atVetAt;
     private LocalDateTime safeAt;
     private LocalDateTime closedAt;
@@ -210,6 +213,9 @@ public class RescueCase {
 
     public LocalDateTime getReachedAt() { return reachedAt; }
     public void setReachedAt(LocalDateTime reachedAt) { this.reachedAt = reachedAt; }
+
+    public LocalDateTime getReleaseAt() { return releaseAt; }
+    public void setReleaseAt(LocalDateTime releaseAt) { this.releaseAt = releaseAt; }
 
     public LocalDateTime getAtVetAt() { return atVetAt; }
     public void setAtVetAt(LocalDateTime atVetAt) { this.atVetAt = atVetAt; }

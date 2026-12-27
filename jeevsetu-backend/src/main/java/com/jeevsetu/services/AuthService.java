@@ -54,6 +54,9 @@ public class AuthService {
     @Autowired
     private CaseMapper mapper;
 
+    @Autowired
+    private LoginGuard loginGuard;
+
     // true only on the free online demo (Render blocks email), then the code is shown on screen
     @Value("${app.demo.show-code:false}")
     private boolean showCode;
@@ -68,8 +71,7 @@ public class AuthService {
         return body;
     }
 
-    private static final int MAX_WRONG_PASSWORDS = 5;
-    private static final int LOCK_MINUTES = 10;
+    private static final String TOO_MANY_TRIES = "Too many tries. Try again in 10 minutes.";
 
     private AuthResponse loginResponse(User user) {
         return new AuthResponse(jwtTokenUtil.generateToken(user), mapper.user(user));
@@ -183,7 +185,8 @@ public class AuthService {
 
     // ---------- login ----------
 
-    public AuthResponse login(LoginForm form) {
+    // ip = the address the request came from (ClientIp), used to count wrong passwords
+    public AuthResponse login(LoginForm form, String ip) {
         Optional<User> found = userRepository.findByEmailIgnoreCase(form.email());
 
         // the same message for "no such email" and "wrong password"
@@ -192,35 +195,28 @@ public class AuthService {
         }
         User user = found.get();
 
-        // after 5 wrong passwords in a row the account waits 10 minutes (stops password guessing)
-        if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(LocalDateTime.now())) {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many tries. Try again in 10 minutes.");
+        // after 5 wrong passwords from one address, that address waits 10 minutes (stops password guessing).
+        // Counted per email + address (LoginGuard), so a stranger can't lock the real owner out.
+        if (loginGuard.isLocked(user.getEmail(), ip)) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, TOO_MANY_TRIES);
         }
 
         if (!passwordEncoder.matches(form.password(), user.getPassword())) {
             // On the public demo the sample accounts (Try as User / Try as Admin) are never locked,
             // or a stranger could lock the admin out with 5 wrong passwords. The rate limit
             // (RateLimitFilter: 10 logins a minute per IP) stops password guessing there instead.
+            // (People in one college lab share an address, so one prank must not lock "Try as Admin" for the room.)
             if (showCode && user.isDemoAccount()) {
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Wrong email or password.");
             }
-            user.setFailedLogins(user.getFailedLogins() + 1);
-            if (user.getFailedLogins() >= MAX_WRONG_PASSWORDS) {
-                user.setFailedLogins(0);
-                user.setLockedUntil(now().plusMinutes(LOCK_MINUTES));
-                userRepository.save(user);
-                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many tries. Try again in 10 minutes.");
+            if (loginGuard.wrongPassword(user.getEmail(), ip)) {
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, TOO_MANY_TRIES);
             }
-            userRepository.save(user);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Wrong email or password.");
         }
 
         // the right password: start counting again from 0
-        if (user.getFailedLogins() > 0 || user.getLockedUntil() != null) {
-            user.setFailedLogins(0);
-            user.setLockedUntil(null);
-            userRepository.save(user);
-        }
+        loginGuard.rightPassword(user.getEmail(), ip);
 
         if (!user.isActive()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account is blocked. Please contact the admin.");
@@ -263,8 +259,6 @@ public class AuthService {
         user.setPassword(passwordEncoder.encode(form.newPassword()));
         user.setVerified(true);         // the code came to this email, so the email is real
         user.setPasswordChangedAt(now());   // old login tokens (for example on a lost phone) stop working
-        user.setFailedLogins(0);
-        user.setLockedUntil(null);
         userRepository.save(user);
         return message("Password changed. Please log in.", null);
     }

@@ -117,7 +117,9 @@ public class CaseMapper {
                 c.isDemo(), GeoUtil.distanceOrNull(lat, lng, c.getLatitude(), c.getLongitude()),
                 c.getCreatedAt(), c.getUpdatedAt(), c.getGoingAt(), c.getReachedAt(),
                 c.getAtVetAt(), c.getSafeAt(), c.getClosedAt(),
-                contact(c, viewer));
+                contact(c, viewer),
+                // sample SOS are never released automatically, so they show no time
+                c.getStatus() == CaseStatus.GOING && !c.isDemo() ? c.getReleaseAt() : null);
     }
 
     // The reporter gets the helper's name and phone, the helper gets the reporter's,

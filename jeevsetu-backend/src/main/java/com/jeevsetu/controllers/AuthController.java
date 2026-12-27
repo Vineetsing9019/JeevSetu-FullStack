@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.jeevsetu.config.ClientIp;
 import com.jeevsetu.dto.Dtos.AuthResponse;
 import com.jeevsetu.dto.Forms.EmailForm;
 import com.jeevsetu.dto.Forms.LoginForm;
@@ -21,6 +22,7 @@ import com.jeevsetu.dto.Forms.ResetForm;
 import com.jeevsetu.dto.Forms.VerifyForm;
 import com.jeevsetu.services.AuthService;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 // /api/auth/** is open to everyone (no token needed)
@@ -32,6 +34,9 @@ public class AuthController {
 
     @Autowired
     private AuthService authService;
+
+    @Autowired
+    private ClientIp clientIp;
 
     @Operation(summary = "Create an account (an email code is sent)")
     @PostMapping("/register")
@@ -53,8 +58,8 @@ public class AuthController {
 
     @Operation(summary = "Log in with email and password, returns a JWT")
     @PostMapping("/login")
-    public AuthResponse login(@Valid @RequestBody LoginForm form) {
-        return authService.login(form);
+    public AuthResponse login(@Valid @RequestBody LoginForm form, HttpServletRequest request) {
+        return authService.login(form, clientIp.of(request));
     }
 
     @Operation(summary = "Send a password reset code")

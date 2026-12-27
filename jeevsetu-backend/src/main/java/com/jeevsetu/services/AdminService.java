@@ -60,6 +60,14 @@ public class AdminService {
         return publicDemo && !u.isDemoAccount();
     }
 
+    // On the public demo anybody can press "Try as Admin". The sample SOS can't be kept or removed there,
+    // so the next visitor sees the same data. An SOS a visitor sent can still be removed (to try the feature).
+    private void stopIfSample(RescueCase c) {
+        if (publicDemo && c.isDemo()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, DEMO_PROTECTED);
+        }
+    }
+
     // flagged = not removed, at least one flag, and the admin has not checked it yet
     private boolean isFlagged(RescueCase c) {
         return !c.isRemoved() && c.getFlagCount() > 0 && !c.isReviewed();
@@ -128,6 +136,7 @@ public class AdminService {
     @Transactional
     public CaseDto keep(Long id, User admin) {
         RescueCase c = caseService.load(id);
+        stopIfSample(c);
         flagRepository.deleteAll(flagRepository.findByRescueCaseIdOrderByIdAsc(id));
         c.setFlagCount(0);
         c.setReviewed(true);
@@ -143,6 +152,7 @@ public class AdminService {
         if (c.isRemoved()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This SOS is already removed.");
         }
+        stopIfSample(c);
         c.setRemoved(true);
         c.setRemovedReason(form.reason());
         c.setReviewed(true);
@@ -211,6 +221,14 @@ public class AdminService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, DEMO_PROTECTED);
         }
         u.setActive(!u.isActive());
+        if (!u.isActive()) {
+            // a blocked person can't come: every SOS they were going to is open again for other helpers
+            for (RescueCase c : caseRepository.findByHelperIdAndStatusAndRemovedFalse(u.getId(), CaseStatus.GOING)) {
+                caseService.reopen(c, admin, "The helper can't come anymore. The SOS is open again");
+                notificationService.notify(c.getReporter(),
+                        "Your " + c.getTitle() + " SOS is open again: the helper can't come anymore.", "/case/" + c.getId());
+            }
+        }
         UserDto dto = mapper.user(userRepository.save(u));
         return hideDetails(u) ? DemoPrivacy.mask(dto) : dto;
     }

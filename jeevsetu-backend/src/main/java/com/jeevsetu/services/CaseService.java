@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +50,17 @@ public class CaseService {
     private static final double ALERT_RADIUS_KM = 10;   // people this close get "New SOS near you"
     private static final int MAX_OPEN_SOS = 5;
     private static final double CLINIC_SEARCH_KM = 50;  // look for the nearest clinics inside this box first
+    private static final int MAX_GOING = 2;             // one person can be on the way to 2 SOS at most
+
+    // The helper must show a sign of life, else the SOS opens again by itself (CaseTimeoutJob):
+    public static final int REACH_MINUTES = 60;         // reach within 60 minutes of "I'm going" ...
+    private static final int REACH_MINUTES_MAX = 120;   // ... an update gives 60 more, but never past 2 hours in total
+    private static final int AFTER_REACH_HOURS = 3;     // after "I've reached": mark safe / at vet / post an update within 3 hours ...
+    private static final int AFTER_REACH_HOURS_MAX = 6; // ... and never past 6 hours in total
+
+    // true only on the public online demo, where everybody shares the sample accounts (Try as User)
+    @Value("${app.demo.show-code:false}")
+    private boolean publicDemo;
 
     @Autowired
     private RescueCaseRepository caseRepository;
@@ -352,11 +364,19 @@ public class CaseService {
         if (isReporter(c, me)) {
             throw forbidden("You reported this SOS, so you can't be the helper.");
         }
+        // One person can't "take" every SOS: at most 2 on the way at the same time.
+        // (Not for the shared sample accounts on the public demo, or one visitor would block the next.)
+        boolean sharedSample = publicDemo && me.isDemoAccount();
+        if (!sharedSample
+                && caseRepository.countByHelperIdAndStatusAndReachedFalseAndRemovedFalse(me.getId(), CaseStatus.GOING) >= MAX_GOING) {
+            throw conflict("You are already going to 2 SOS. Reach one first, or tap I can't go anymore on one.");
+        }
         LocalDateTime now = now();
         c.setHelper(me);
         c.setStatus(CaseStatus.GOING);
         c.setReached(false);
         c.setGoingAt(now);
+        c.setReleaseAt(nextRelease(c, now));
         c.setUpdatedAt(now);
         addStatusLine(c, me, me.getFirstName() + " is going to help");
         notificationService.notify(c.getReporter(), me.getFirstName() + " is going to help your " + c.getTitle() + " SOS.", link(c));
@@ -379,32 +399,63 @@ public class CaseService {
         LocalDateTime now = now();
         c.setReached(true);
         c.setReachedAt(now);
+        c.setReleaseAt(nextRelease(c, now));
         c.setUpdatedAt(now);
         addStatusLine(c, me, me.getFirstName() + " reached the spot");
         notificationService.notify(c.getReporter(), me.getFirstName() + " reached your " + c.getTitle() + " SOS.", link(c));
         return mapper.caseDto(c, me, null, null);
     }
 
-    // PUT /api/cases/{id}/release: "I can't go anymore" (the SOS is open again)
+    // PUT /api/cases/{id}/release: the SOS is open again for other helpers.
+    //   the helper:            "I can't go anymore"
+    //   the reporter or admin: "the helper did not come" (so an SOS is never stuck with a helper who vanished)
     @Transactional
     public CaseDto release(Long id, User me) {
         RescueCase c = loadActive(id);
         if (c.getStatus() != CaseStatus.GOING) {
             throw conflict(stateMessage(c));
         }
-        if (!isHelper(c, me)) {
-            throw forbidden("Only the helper can do this.");
+        User helper = c.getHelper();
+        if (isHelper(c, me)) {
+            reopen(c, me, me.getFirstName() + " can't go anymore. The SOS is open again");
+            notificationService.notify(c.getReporter(),
+                    me.getFirstName() + " can't go to your " + c.getTitle() + " SOS anymore. It is open again.", link(c));
+        } else if (isReporter(c, me) || me.isAdmin()) {
+            String who = me.isAdmin() && !isReporter(c, me) ? "The admin" : me.getFirstName();
+            reopen(c, me, who + " says the helper did not come. The SOS is open again");
+            notificationService.notify(helper, "The " + c.getTitle() + " SOS is open for other helpers again: "
+                    + who + " says you did not come.", link(c));
+            if (!isReporter(c, me)) {
+                notificationService.notify(c.getReporter(), "Your " + c.getTitle() + " SOS is open again for other helpers.", link(c));
+            }
+        } else {
+            throw forbidden("Only the helper or the reporter can do this.");
         }
+        return mapper.caseDto(c, me, null, null);
+    }
+
+    // GOING -> OPEN again, with one line in the timeline. The one place that clears the helper:
+    // used by release(), by CaseTimeoutJob (helper went quiet) and by AdminService (helper was blocked).
+    // The caller sends the notifications, because each case has its own words.
+    public void reopen(RescueCase c, User lineUser, String timelineText) {
         c.setHelper(null);
         c.setReached(false);
         c.setGoingAt(null);
         c.setReachedAt(null);
+        c.setReleaseAt(null);
         c.setStatus(CaseStatus.OPEN);
         c.setUpdatedAt(now());
-        addStatusLine(c, me, me.getFirstName() + " can't go anymore. The SOS is open again");
-        notificationService.notify(c.getReporter(),
-                me.getFirstName() + " can't go to your " + c.getTitle() + " SOS anymore. It is open again.", link(c));
-        return mapper.caseDto(c, me, null, null);
+        addStatusLine(c, lineUser, timelineText);
+    }
+
+    // When the SOS opens again by itself if nothing more is heard from the helper.
+    // Before reaching: 60 minutes from now, but never later than 2 hours after "I'm going".
+    // After reaching: 3 hours from now, but never later than 6 hours after "I've reached".
+    private LocalDateTime nextRelease(RescueCase c, LocalDateTime now) {
+        LocalDateTime next = c.isReached() ? now.plusHours(AFTER_REACH_HOURS) : now.plusMinutes(REACH_MINUTES);
+        LocalDateTime last = c.isReached() ? c.getReachedAt().plusHours(AFTER_REACH_HOURS_MAX)
+                : c.getGoingAt().plusMinutes(REACH_MINUTES_MAX);
+        return next.isBefore(last) ? next : last;
     }
 
     // PUT /api/cases/{id}/at-vet: "I took it to a vet"
@@ -510,10 +561,17 @@ public class CaseService {
         if (c.getStatus() == CaseStatus.SAFE || c.getStatus() == CaseStatus.CLOSED) {
             throw conflict(stateMessage(c));
         }
+        // "last change" time, saved with a plain UPDATE (see RescueCaseRepository.touch) and BEFORE the new
+        // timeline row: on MySQL, inserting the child row first makes two writers wait for each other (deadlock)
+        LocalDateTime now = now();
+        caseRepository.touch(c.getId(), now);
+        // an update from the helper counts as "still on it": the automatic release moves later
+        if (isHelper(c, me) && c.getStatus() == CaseStatus.GOING) {
+            caseRepository.moveRelease(c.getId(), nextRelease(c, now));
+        }
         CaseUpdate update = new CaseUpdate(c, me, form.text(), UpdateType.UPDATE);
         update.setPhotoId(photoService.save(photo));
         updateRepository.save(update);
-        c.setUpdatedAt(now());
 
         String message = me.getFirstName() + " posted an update on the " + c.getTitle() + " SOS.";
         if (!isReporter(c, me)) {
@@ -541,8 +599,10 @@ public class CaseService {
         if (flagRepository.existsByRescueCaseIdAndUserId(c.getId(), me.getId())) {
             throw conflict("You already reported this SOS.");
         }
+        // count first (one UPDATE, no @Version change), then the flag row. If the row turns out to be
+        // a duplicate, the whole transaction is undone, so the count stays right.
+        caseRepository.addFlag(c.getId());
         flagRepository.save(new CaseFlag(c, me, form == null ? null : form.reason()));
-        c.setFlagCount(c.getFlagCount() + 1);
         notificationService.notifyAdmins("An SOS was reported as fake: " + c.getTitle() + " (" + c.getCode() + ").", link(c));
 
         Map<String, Object> body = new LinkedHashMap<>();

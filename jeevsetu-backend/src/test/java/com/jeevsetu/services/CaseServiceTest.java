@@ -111,6 +111,28 @@ class CaseServiceTest {
         }
 
         @Test
+        @DisplayName("a person already going to 2 SOS can't take a third (409)")
+        void atMostTwoAtOnce() {
+            sosInDatabase();
+            when(caseRepository.countByHelperIdAndStatusAndReachedFalseAndRemovedFalse(2L, CaseStatus.GOING)).thenReturn(2L);
+
+            assertThatThrownBy(() -> caseService.help(42L, helper))
+                    .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT))
+                    .hasMessageContaining("already going to 2 SOS");
+            assertThat(sos.getStatus()).isEqualTo(CaseStatus.OPEN);
+        }
+
+        @Test
+        @DisplayName("I'm going sets the automatic release 60 minutes ahead")
+        void releaseTimeIsSet() {
+            sosInDatabase();
+
+            caseService.help(42L, helper);
+
+            assertThat(sos.getReleaseAt()).isEqualTo(sos.getGoingAt().plusMinutes(60));
+        }
+
+        @Test
         @DisplayName("the reporter can't help on their own SOS (403)")
         void reporterCannotHelp() {
             sosInDatabase();
@@ -198,6 +220,40 @@ class CaseServiceTest {
             assertThat(sos.isReached()).isFalse();
             assertThat(sos.getGoingAt()).isNull();
             assertThat(sos.getReachedAt()).isNull();
+            assertThat(sos.getReleaseAt()).isNull();
+        }
+
+        @Test
+        @DisplayName("the reporter can free the SOS when the helper did not come, even after 'reached'; the helper is told")
+        void reporterCanRelease() {
+            sos.setReached(true);
+
+            caseService.release(42L, reporter);
+
+            assertThat(sos.getStatus()).isEqualTo(CaseStatus.OPEN);
+            assertThat(sos.getHelper()).isNull();
+            verify(notificationService).notify(eq(helper), anyString(), eq("/case/42"));
+        }
+
+        @Test
+        @DisplayName("the admin can free it too; a stranger can't (403)")
+        void adminCanReleaseStrangerCannot() {
+            assertThatThrownBy(() -> caseService.release(42L, stranger))
+                    .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
+            assertThat(sos.getStatus()).isEqualTo(CaseStatus.GOING);
+
+            caseService.release(42L, admin);
+            assertThat(sos.getStatus()).isEqualTo(CaseStatus.OPEN);
+        }
+
+        @Test
+        @DisplayName("reaching moves the automatic release 3 hours ahead")
+        void reachedMovesRelease() {
+            sos.setGoingAt(java.time.LocalDateTime.now().minusMinutes(20));
+
+            caseService.reached(42L, helper);
+
+            assertThat(sos.getReleaseAt()).isEqualTo(sos.getReachedAt().plusHours(3));
         }
     }
 

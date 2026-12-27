@@ -17,14 +17,15 @@ import com.jeevsetu.repositories.CaseUpdateRepository;
 import com.jeevsetu.repositories.RescueCaseRepository;
 
 // Runs by itself every 5 minutes (@Scheduled, turned on by @EnableScheduling in JeevSetuApplication).
-// 1) A helper pressed "I'm going" but did not reach in 60 minutes: the SOS is open again,
-//    so another person can help (the animal should not wait for someone who is not coming).
+// 1) A helper pressed "I'm going" and then went quiet: the SOS is open again, so another person can help
+//    (the animal should not wait for someone who is not coming). "Quiet" = the SOS's releaseAt time has passed:
+//      - not reached within 60 minutes (each update from the helper gives 60 more, at most 2 hours in total)
+//      - reached, but no safe / at-vet / update for 3 hours (at most 6 hours in total)
 // 2) An SOS that is still open with no change for 7 days is closed (reason EXPIRED).
 // The sample SOS (demo = true) are skipped, so the demo always looks alive.
 @Component
 public class CaseTimeoutJob {
 
-    static final int GOING_MINUTES = 60;
     static final int OPEN_DAYS = 7;
 
     @Autowired
@@ -36,6 +37,9 @@ public class CaseTimeoutJob {
     @Autowired
     private NotificationService notificationService;
 
+    @Autowired
+    private CaseService caseService;
+
     // first run 1 minute after start, then 5 minutes after each run ends
     @Scheduled(initialDelay = 60_000, fixedDelay = 5 * 60_000)
     @Transactional
@@ -44,25 +48,20 @@ public class CaseTimeoutJob {
     }
 
     // the work itself, with "now" passed in so a test can choose the time. Returns how many SOS changed.
+    @Transactional
     public int runAt(LocalDateTime now) {
         int changed = 0;
 
-        for (RescueCase c : caseRepository.findByRemovedFalseAndDemoFalseAndStatusAndReachedFalseAndGoingAtBefore(
-                CaseStatus.GOING, now.minusMinutes(GOING_MINUTES))) {
+        for (RescueCase c : caseRepository.findHelpersToRelease(now, now.minusMinutes(CaseService.REACH_MINUTES))) {
             User helper = c.getHelper();
-            c.setHelper(null);
-            c.setReached(false);
-            c.setGoingAt(null);
-            c.setReachedAt(null);
-            c.setStatus(CaseStatus.OPEN);
-            c.setUpdatedAt(now);
-            updateRepository.save(new CaseUpdate(c, helper,
-                    "Released automatically: the helper didn't reach in 60 minutes", UpdateType.STATUS));
+            boolean reached = c.isReached();
+            String why = reached ? "no news from the helper for a long time" : "the helper didn't reach in time";
+            caseService.reopen(c, helper, "Released automatically: " + why);
             String link = "/case/" + c.getId();
-            notificationService.notify(c.getReporter(),
-                    "Your " + c.getTitle() + " SOS is open again: the helper didn't reach in 60 minutes.", link);
-            notificationService.notify(helper,
-                    "You didn't reach the " + c.getTitle() + " SOS in 60 minutes, so it is open again for others.", link);
+            notificationService.notify(c.getReporter(), "Your " + c.getTitle() + " SOS is open again: " + why + ".", link);
+            notificationService.notify(helper, reached
+                    ? "We heard nothing more about the " + c.getTitle() + " SOS, so it is open again for others."
+                    : "You didn't reach the " + c.getTitle() + " SOS in time, so it is open again for others.", link);
             changed++;
         }
 

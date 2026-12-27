@@ -62,7 +62,8 @@ public class User {
     // when the password was last changed or reset: login tokens made before this stop working
     private LocalDateTime passwordChangedAt;
 
-    // wrong passwords in a row; after 5 the account waits 10 minutes (lockedUntil)
+    // Not used any more: wrong passwords are now counted per email + address in memory (LoginGuard).
+    // The two columns stay so an existing MySQL table keeps working without a change.
     private int failedLogins;
 
     private LocalDateTime lockedUntil;
