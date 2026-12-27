@@ -54,7 +54,7 @@ export default function Helplines() {
           ))}
         </div>
         {error && !list && <LoadError message={error} onRetry={load} />}
-        {!error && !list && <Loading text="Loading the other helplines…" />}
+        {!error && !list && <Loading kind="rows" rows={4} text="Loading the other helplines…" />}
       </Body>
     </Screen>
   );

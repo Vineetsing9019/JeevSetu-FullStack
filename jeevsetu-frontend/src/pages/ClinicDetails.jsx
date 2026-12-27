@@ -1,6 +1,8 @@
 // One clinic: map, type, 24x7, distance. Main button: Get directions. GET /api/clinics/{id}?lat&lng
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
+
+const LinkTo = ({ to, children }) => <Link className="b b-line" to={to}>{children}</Link>;
 import { api, query, useFresh } from '../api';
 import { useViewer } from '../location';
 import { CLINIC_ICON, CLINIC_TYPES, isDemoPhone } from '../meta';
@@ -27,10 +29,10 @@ export default function ClinicDetails() {
   useFresh(load); // a saved copy was shown: load again when the real answer arrives
 
   if (error === 'not-found') {
-    return <Screen><AppBar title="Clinic" /><Body><Empty emoji="🏥" title="Clinic not found" text="It may have been deleted." /></Body></Screen>;
+    return <Screen><AppBar title="Clinic" /><Body><Empty emoji="🏥" title="Clinic not found" text="It may have been deleted."><LinkTo to="/clinics">See all clinics</LinkTo></Empty></Body></Screen>;
   }
   if (!k) {
-    return <Screen><AppBar title="Clinic" /><Body>{error ? <LoadError message={error} onRetry={load} /> : <Loading />}</Body></Screen>;
+    return <Screen><AppBar title="Clinic" /><Body>{error ? <LoadError message={error} onRetry={load} /> : <Loading kind="case" />}</Body></Screen>;
   }
 
   const demoPhone = isDemoPhone(k);

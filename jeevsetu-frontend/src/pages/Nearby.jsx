@@ -12,7 +12,7 @@ import { useViewer } from '../location';
 import { RadiusSheet, radiusText } from '../shell';
 import { CaseMap } from '../map';
 import { ANIMALS, animal as animalOf, firstName } from '../meta';
-import { AppBar, Body, CaseRow, Empty, Icon, LoadError, Loading, Pick, Screen, Segments, Sheet, TabBar, useKeepScroll, useTitle, whenLayersClosed } from '../ui';
+import { AppBar, Body, Button, CaseRow, Empty, Icon, LoadError, Loading, Pick, Screen, Segments, Sheet, TabBar, useKeepScroll, useTitle, whenLayersClosed } from '../ui';
 
 const TABS = ['OPEN', 'HELPED', 'SAFE', 'CLOSED', 'REMOVED'];
 // how the list can be ordered (the admin's list has no distance, so no "Nearest first" there)
@@ -32,7 +32,7 @@ const ORDER = {
 export default function Nearby() {
   const { isAdmin } = useAuth();
   useTitle(isAdmin ? 'All SOS' : 'SOS near you');
-  const { viewer, radiusKm, knowsPlace } = useViewer();
+  const { viewer, radiusKm, setRadius, knowsPlace } = useViewer();
   const [params, setParams] = useSearchParams();
   const view = params.get('view') === 'map' ? 'map' : 'list';
   const tab = TABS.includes(params.get('tab')) ? params.get('tab') : 'OPEN';
@@ -141,7 +141,7 @@ export default function Nearby() {
         )}
       </div>
       {error && !all && <Body><LoadError message={error} onRetry={load} /></Body>}
-      {!error && !all && <Body><Loading /></Body>}
+      {!error && !all && <Body><Loading kind="cases" /></Body>}
       {all && view === 'map' && (
         <div className="map-area">
           <CaseMap cases={list} viewer={viewer} radiusKm={isAdmin ? 0 : radiusKm} fill />
@@ -154,7 +154,8 @@ export default function Nearby() {
             : (
               <Empty emoji="🐾" title="Nothing here"
                 text={animal || reporter ? 'No SOS in this list for that choice.' : isAdmin ? 'No SOS in this list right now.' : `No SOS in this list within ${radiusText(radiusKm).toLowerCase()}.`}>
-                {(animal || reporter > 0) && <button type="button" className="link-btn" onClick={() => set({ animal: '', reporter: '' })}>Show all animals</button>}
+                {(animal || reporter > 0) && <Button variant="line" onClick={() => set({ animal: '', reporter: '' })}>Show all animals</Button>}
+                {!animal && !reporter && !isAdmin && radiusKm > 0 && radiusKm < 50 && <Button variant="line" onClick={() => setRadius(50)}>Look up to 50 km</Button>}
               </Empty>
             )}
         </Body>

@@ -24,7 +24,7 @@ export default function Flagged() {
       <AppBar title="Reported as fake" sub="Open one to keep it or remove it" />
       <Body>
         {error && <LoadError message={error} onRetry={load} />}
-        {!error && !list && <Loading />}
+        {!error && !list && <Loading kind="cases" />}
         {list && list.length === 0 && <Empty emoji="✅" title="Nothing to check" text="No SOS is waiting for a review." />}
         {list && list.length > 0 && (
           <div className="list top">

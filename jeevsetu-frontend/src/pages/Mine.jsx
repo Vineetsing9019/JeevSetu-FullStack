@@ -53,7 +53,7 @@ export default function Mine() {
       </div>
       <Body ref={bodyRef}>
         {error && !list && <LoadError message={error} onRetry={load} />}
-        {!error && !list && <Loading />}
+        {!error && !list && <Loading kind="cases" />}
         {list && list.length > 0 && (
           <div className="list top">
             {list.map((c) => <CaseRow key={c.id} c={c} showStatus extra={extra(c)} calm={!c.removed} />)}

@@ -327,7 +327,7 @@ export default function Report() {
     if (photo) data.append('photo', photo.blob, 'animal.jpg');
     try {
       const res = await api('/cases', { method: 'POST', body: data });
-      leave(`/sent/${res.case.id}`, { sent: res.case, alerted: res.alerted });
+      leave(`/sent/${res.case.id}`, { sent: res.case, alerted: res.alerted, similarId: res.similarId });
     } catch (e) {
       // No answer at all (the connection dropped, or the server was too slow): the SOS may still have been
       // saved. Look in "my SOS" before showing an error, so a second tap never makes a second SOS.

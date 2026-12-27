@@ -33,6 +33,7 @@ export default function CaseDetails() {
   const [flags, setFlags] = useState([]); // admin only: who reported it as fake, and why
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [delUpdate, setDelUpdate] = useState(null); // the update the person asked to delete
   const c = data?.case;
   useTitle(c ? caseTitle(c) : 'SOS');
 
@@ -108,7 +109,7 @@ export default function CaseDetails() {
     return (
       <Screen>
         <AppBar title="SOS details" />
-        <Body>{error ? <LoadError message={error} onRetry={load} /> : <Loading />}</Body>
+        <Body>{error ? <LoadError message={error} onRetry={load} /> : <Loading kind="case" />}</Body>
       </Screen>
     );
   }
@@ -141,6 +142,12 @@ export default function CaseDetails() {
     const why = closeReasonLabel(c.closeReason);
     statusLine = why.startsWith('Closed') ? why + '.' : 'Closed: ' + why + '.';
   }
+
+  // A written update can be deleted by the person who wrote it, or by the admin (a wrong or rude one).
+  // Status lines ("Amit is going") are the record of what happened and stay.
+  const canDelete = (u) => !!user && u.type !== 'STATUS' && !c.removed && (isAdmin || u.user?.id === user.id);
+  // Only the reporter, the helper and the admin can add an update (the server refuses anyone else)
+  const canUpdate = !!user && active && (isReporter || isHelper || isAdmin);
 
   /* ---------- the one main button (changes with the step) ---------- */
   const go = (path, title, body) => act(`/cases/${c.id}/${path}`, { method: 'PUT' }, title, body);
@@ -181,7 +188,7 @@ export default function CaseDetails() {
     <Row key="map" icon="nav" title="Open in Google Maps" href={dirs} onClick={shut} />,
   ];
   const updateInFoot = (c.status === 'GOING' && isReporter) || (c.status === 'GOING' && isHelper && c.reached) || (c.status === 'OPEN' && isReporter && !isAdmin);
-  if (user && active && !updateInFoot) more.push(<Row key="upd" icon="edit" title="Add an update" onClick={() => setSheet('update')} />);
+  if (canUpdate && !updateInFoot) more.push(<Row key="upd" icon="edit" title="Add an update" onClick={() => setSheet('update')} />);
   if (!isAdmin && isHelper && c.status === 'GOING') {
     more.push(<Row key="safe" icon="check" title="It's safe, no vet needed" onClick={() => setSheet('safe')} />);
     more.push(<Row key="rel" icon="stop" title="I can't go anymore" sub="Someone else can help instead" onClick={() => setSheet('release')} />);
@@ -229,6 +236,11 @@ export default function CaseDetails() {
         <section className="box">
           {c.status !== 'CLOSED' && <Tracker status={c.status} />}
           <p className={`status-line s-${c.status.toLowerCase()}`}>{statusLine}</p>
+          {isHelper && c.status === 'GOING' && c.releaseAt && (
+            <p className="status-action">
+              No news from you by <b>{new Date(c.releaseAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</b>? Then the SOS opens for other helpers again. Tap “I’ve reached” or add an update to keep it.
+            </p>
+          )}
           {!isAdmin && isReporter && c.status === 'OPEN' && !c.removed && (
             <p className="status-action">
               Animal gone or already helped? <button type="button" className="link-btn" onClick={() => setSheet('close')}>Close this SOS</button>
@@ -277,7 +289,9 @@ export default function CaseDetails() {
             </Fold>
           )}
           <Fold icon="🕒" title="All updates" sub={`${data.updates.length} so far`}>
-            {data.updates.length ? <Timeline updates={data.updates} locked={c.removed} /> : <p className="hint">No updates yet.</p>}
+            {data.updates.length
+              ? <Timeline updates={data.updates} locked={c.removed} canDelete={canDelete} onDelete={(u) => { setDelUpdate(u); setSheet('delUpdate'); }} />
+              : <p className="hint">No updates yet.</p>}
           </Fold>
           {data.nearClinics.length > 0 && (
             <Fold icon="🏥" title="Vet clinics nearby" sub={`Nearest is ${fmtKm(data.nearClinics[0].distanceKm)} from the animal`}>
@@ -332,6 +346,17 @@ export default function CaseDetails() {
         )}>
         <p className="sheet-text">Everyone will see it again, and the reporter is told that it is back.</p>
         {c.removedReason && <p className="sheet-text">It was removed because: <b>{c.removedReason}</b>. This reason is not kept after a restore.</p>}
+      </Sheet>
+
+      <Sheet open={sheet === 'delUpdate' && !!delUpdate} onClose={shut} title="Delete this update?"
+        foot={(
+          <>
+            <Button variant="line" busy={busy} onClick={() => act(`/cases/${c.id}/updates/${delUpdate.id}`, { method: 'DELETE' }, 'Update deleted')}>Delete</Button>
+            <Button block onClick={shut}>Keep it</Button>
+          </>
+        )}>
+        <p className="quote">“{delUpdate?.text}”</p>
+        <p className="sheet-text mt-2">It is taken off this SOS for everyone. This cannot be undone.</p>
       </Sheet>
 
       {sheet === 'update' && <UpdateSheet c={c} busy={busy} setBusy={setBusy} onClose={shut} onDone={load} />}

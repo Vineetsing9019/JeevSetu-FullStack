@@ -7,7 +7,7 @@ import { api, query, recall, remember, savedFirst, useFresh } from '../api';
 import { useViewer } from '../location';
 import { CLINIC_ICON, CLINIC_TYPES } from '../meta';
 import { fmtKm } from '../geo';
-import { AppBar, Body, DemoTag, Empty, Icon, LoadError, Loading, Screen, Segments, useKeepScroll, useTitle } from '../ui';
+import { AppBar, Body, Button, DemoTag, Empty, Icon, LoadError, Loading, Screen, Segments, useKeepScroll, useTitle } from '../ui';
 
 const TYPES = [{ value: '', label: 'All' }, ...Object.keys(CLINIC_TYPES).map((k) => ({ value: k, label: CLINIC_TYPES[k].split(' ')[0] }))];
 
@@ -58,8 +58,12 @@ export default function Clinics() {
       <Body ref={bodyRef}>
         <p className="page-hint">Demo clinics for testing. Always call before you go.</p>
         {error && !list && <LoadError message={error} onRetry={load} />}
-        {!error && !list && <Loading />}
-        {list && list.length === 0 && <Empty emoji="🏥" title="No clinics of this type" text="Try All to see every clinic." />}
+        {!error && !list && <Loading kind="rows" />}
+        {list && list.length === 0 && (
+          <Empty emoji="🏥" title="No clinics of this type" text="There may be one of another type near you.">
+            <Button variant="line" onClick={() => setType('')}>Show all clinics</Button>
+          </Empty>
+        )}
         {list && list.length > 0 && (
           <div className={'group' + (busy ? ' busy' : '')}>
             {list.map((k) => (

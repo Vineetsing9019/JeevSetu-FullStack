@@ -1,6 +1,6 @@
 // "SOS sent!" screen, like "Order placed". Shows the case code (JS-1042) and how many people got an alert.
 import { useEffect, useState } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { api } from '../api';
 import { caseTitle, placeText } from '../meta';
@@ -46,6 +46,11 @@ export default function Sent() {
           </div>
           <Tracker status={c.status} />
         </div>
+        {state?.similarId && (
+          <p className="notice-line sent-similar">
+            Someone reported the same kind of animal at this spot a little earlier. <Link to={`/case/${state.similarId}`}>See that SOS</Link>. If it is the same animal, you can close yours from its page.
+          </p>
+        )}
         <p className="sent-note">You can leave now. Open it anytime from <b>My SOS</b> to add an update or close it.</p>
       </Body>
       <Foot>

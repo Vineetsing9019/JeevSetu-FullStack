@@ -60,7 +60,7 @@ export default function Notifications() {
       <AppBar title="Notifications" />
       <Body ref={bodyRef}>
         {error && !list && <LoadError message={error} onRetry={load} />}
-        {!error && !list && <Loading />}
+        {!error && !list && <Loading kind="rows" />}
         {list && list.length === 0 && (
           <Empty emoji="🔔" title="No notifications yet" text="You will see here when someone helps your SOS, or a new SOS comes near you.">
             <Button variant="line" onClick={() => nav('/')}>Go home</Button>

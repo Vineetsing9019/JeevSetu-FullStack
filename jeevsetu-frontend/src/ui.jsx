@@ -517,13 +517,45 @@ export const Empty = ({ emoji, title, text, children }) => (
   </div>
 );
 
-// While a page waits for the server
-export const Loading = ({ text = 'Loading…' }) => (
-  <div className="empty" role="status">
-    <div className="spinner-border text-secondary mb-2" aria-hidden="true" />
-    <p>{text}</p>
-  </div>
-);
+// While a page waits for the server.
+// kind = the shape of what is coming, drawn as soft grey blocks ("skeleton") in the same place and size,
+// so nothing jumps when the data arrives: "cases" (rows with a picture), "rows" (plain rows), "case" (one SOS
+// or clinic page). Without kind: a small spinner with the text.
+export function Loading({ text = 'Loading…', kind, rows = 5 }) {
+  const said = <span className="visually-hidden">{text}</span>;
+  if (kind === 'cases' || kind === 'rows') {
+    return (
+      <div className={`list top sk-list${kind === 'rows' ? ' plain' : ''}`} role="status">
+        {said}
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="sk-row" aria-hidden="true">
+            <span className="sk sk-thumb" />
+            <span className="sk-lines"><i className="sk w60" /><i className="sk w40" />{kind === 'cases' && <i className="sk w80" />}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (kind === 'case') {
+    return (
+      <div role="status">
+        {said}
+        <div aria-hidden="true">
+          <div className="sk sk-hero" />
+          <div className="case-head"><span className="sk-lines"><i className="sk sk-title w60" /><i className="sk w40" /></span></div>
+          <div className="box"><span className="sk-lines"><i className="sk w80" /><i className="sk w60" /></span></div>
+          <div className="box"><span className="sk-lines"><i className="sk w40" /></span><div className="sk sk-map" /></div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="empty" role="status">
+      <div className="spinner-border text-secondary mb-2" aria-hidden="true" />
+      <p>{text}</p>
+    </div>
+  );
+}
 
 // When loading failed: the message and one "Try again" button
 export const LoadError = ({ message, onRetry }) => (
@@ -577,7 +609,8 @@ function TimelinePhoto({ url, locked }) {
   );
 }
 
-export function Timeline({ updates, locked = false }) {
+// canDelete(u) says which updates show "Delete" (the person who wrote it, or the admin); onDelete(u) asks first
+export function Timeline({ updates, locked = false, canDelete, onDelete }) {
   const { user } = useAuth();
   return (
     <ul className="timeline">
@@ -592,6 +625,7 @@ export function Timeline({ updates, locked = false }) {
             </div>
             <p>{u.text}</p>
             {u.photoUrl && <TimelinePhoto url={u.photoUrl} locked={locked} />}
+            {canDelete?.(u) && <button type="button" className="link-btn tl-del" onClick={() => onDelete(u)}>Delete</button>}
           </div>
         </li>
       ))}

@@ -30,7 +30,7 @@ export default function AdminHelplines() {
       <AppBar title="Manage helplines" sub={list ? `${list.length} numbers` : ''} />
       <Body>
         {error && <LoadError message={error} onRetry={load} />}
-        {!error && !list && <Loading />}
+        {!error && !list && <Loading kind="rows" />}
         {list && list.length === 0 && <Empty emoji="📞" title="No helplines yet" text="Add the first one with the button below." />}
         {list && list.length > 0 && (
           <div className="group mt-3">

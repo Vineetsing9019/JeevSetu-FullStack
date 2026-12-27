@@ -96,7 +96,7 @@ function UserHome() {
           <Empty emoji="📍" title="Where are you?" text="Tap “Choose your location” at the top, so we can show the animals that need help near you." />
         )}
         {!needsPlace && error && <LoadError message={error} onRetry={() => load()} />}
-        {!needsPlace && !error && !near && <Loading text="Finding SOS near you…" />}
+        {!needsPlace && !error && !near && <Loading kind="cases" rows={3} text="Finding SOS near you…" />}
         {!needsPlace && near && near.length > 0 && (
           <div className="list">{near.slice(0, SHOW).map((c) => <CaseRow key={c.id} c={c} />)}</div>
         )}
@@ -168,7 +168,7 @@ function AdminHome() {
       <AppBar title="Admin" sub="Check reports and manage the app" back={false} />
       <Body>
         {error && <LoadError message={error} onRetry={() => load()} />}
-        {!error && !stats && <Loading />}
+        {!error && !stats && <Loading kind="rows" />}
         {stats && (
           <>
             <div className="admin-stats">

@@ -36,7 +36,7 @@ export default function AdminClinics() {
       <AppBar title="Manage clinics" sub={list ? `${list.length} clinics` : ''} />
       <Body>
         {error && <LoadError message={error} onRetry={load} />}
-        {!error && !list && <Loading />}
+        {!error && !list && <Loading kind="rows" />}
         {list && list.length === 0 && <Empty emoji="🏥" title="No clinics yet" text="Add the first clinic with the button below." />}
         {list && list.length > 0 && (
           <div className="group mt-3">

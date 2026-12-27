@@ -102,7 +102,7 @@ function Result({ answers, urgent }) {
       </section>
 
       <p className="group-label flush">Nearest vet clinics</p>
-      {!clinics ? <Loading /> : (
+      {!clinics ? <Loading kind="rows" rows={3} /> : (
         <div className="group flush">
           {clinics.map((k) => (
             <Link key={k.id} className="lrow" to={`/clinics/${k.id}`}>

@@ -113,7 +113,7 @@ export default function Users() {
       </div>
       <Body>
         {error && <LoadError message={error} onRetry={() => setReload(reload + 1)} />}
-        {!error && !list && <Loading />}
+        {!error && !list && <Loading kind="rows" />}
         {list && shown.length === 0 && (
           <Empty emoji="🔍" title={show === 'blocked' && !text ? 'Nobody is blocked' : 'No users found'}
             text={show === 'all' && !onlyId ? 'Try another name, email or phone number.' : 'Nobody in this list matches.'} />
