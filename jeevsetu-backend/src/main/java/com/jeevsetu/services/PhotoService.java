@@ -115,6 +115,13 @@ public class PhotoService {
         photoRepository.deleteAllByIdInBatch(old);
     }
 
+    // deletes one photo (its timeline update was deleted)
+    public void delete(Long id) {
+        if (id != null) {
+            photoRepository.deleteById(id);
+        }
+    }
+
     // Saves bytes we already trust (the demo photos)
     public Long saveBytes(byte[] bytes) {
         Photo photo = new Photo(imageType(bytes), bytes);

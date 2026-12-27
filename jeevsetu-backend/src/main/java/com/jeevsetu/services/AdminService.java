@@ -156,8 +156,17 @@ public class AdminService {
         c.setRemoved(true);
         c.setRemovedReason(form.reason());
         c.setReviewed(true);
+        String link = "/case/" + c.getId();
         notificationService.notify(c.getReporter(),
-                "Your " + c.getTitle() + " SOS was removed by the admin: " + form.reason(), "/case/" + c.getId());
+                "Your " + c.getTitle() + " SOS was removed by the admin: " + form.reason(), link);
+        // the helper on the way must know too (the SOS disappears from their list) ...
+        notificationService.notify(c.getHelper(),
+                "The " + c.getTitle() + " SOS you were helping was removed by the admin: " + form.reason(), "/mine");
+        // ... and so must the people who reported it as fake
+        for (CaseFlag f : flagRepository.findByRescueCaseIdOrderByIdAsc(id)) {
+            notificationService.notify(f.getUser(),
+                    "Thanks for your report: the " + c.getTitle() + " SOS (" + c.getCode() + ") was removed by the admin.", "/nearby");
+        }
         return mapper.caseDto(c, admin, null, null);
     }
 
@@ -171,6 +180,7 @@ public class AdminService {
         c.setRemovedReason(null);
         c.setReviewed(true);        // checked by the admin: not back in the fake list
         notificationService.notify(c.getReporter(), "Your " + c.getTitle() + " SOS is visible again.", "/case/" + c.getId());
+        notificationService.notify(c.getHelper(), "The " + c.getTitle() + " SOS you were helping is visible again.", "/case/" + c.getId());
         return mapper.caseDto(c, admin, null, null);
     }
 
@@ -227,6 +237,7 @@ public class AdminService {
                 caseService.reopen(c, admin, "The helper can't come anymore. The SOS is open again");
                 notificationService.notify(c.getReporter(),
                         "Your " + c.getTitle() + " SOS is open again: the helper can't come anymore.", "/case/" + c.getId());
+                caseService.alertNearby(c, CaseService.NEEDS_HELPER_AGAIN, u);
             }
         }
         UserDto dto = mapper.user(userRepository.save(u));

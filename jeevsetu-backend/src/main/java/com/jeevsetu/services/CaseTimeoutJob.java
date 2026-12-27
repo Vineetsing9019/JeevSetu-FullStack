@@ -62,6 +62,8 @@ public class CaseTimeoutJob {
             notificationService.notify(helper, reached
                     ? "We heard nothing more about the " + c.getTitle() + " SOS, so it is open again for others."
                     : "You didn't reach the " + c.getTitle() + " SOS in time, so it is open again for others.", link);
+            // people nearby are told it needs a helper again (each automatic release, at most one per hour per SOS)
+            caseService.alertNearby(c, CaseService.NEEDS_HELPER_AGAIN, helper);
             changed++;
         }
 

@@ -42,6 +42,8 @@ public class CaseUpdate {
     @Column(length = 6)
     private UpdateType type = UpdateType.UPDATE;
 
+    private boolean demo;               // sample data (DemoData): can't be deleted on the public demo
+
     private LocalDateTime createdAt = LocalDateTime.now().withNano(0);
 
     public CaseUpdate() {
@@ -73,6 +75,9 @@ public class CaseUpdate {
 
     public UpdateType getType() { return type; }
     public void setType(UpdateType type) { this.type = type; }
+
+    public boolean isDemo() { return demo; }
+    public void setDemo(boolean demo) { this.demo = demo; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

@@ -22,6 +22,7 @@ import com.jeevsetu.models.CaseUpdate;
 import com.jeevsetu.models.Clinic;
 import com.jeevsetu.models.Helpline;
 import com.jeevsetu.models.RescueCase;
+import com.jeevsetu.models.UpdateType;
 import com.jeevsetu.models.User;
 import com.jeevsetu.repositories.CaseFlagRepository;
 
@@ -140,9 +141,20 @@ public class CaseMapper {
         return null;
     }
 
-    public UpdateDto update(CaseUpdate u) {
+    public UpdateDto update(CaseUpdate u, User viewer) {
         String photoUrl = u.getPhotoId() == null ? null : "/api/photos/" + u.getPhotoId();
-        return new UpdateDto(u.getId(), person(u.getUser()), u.getText(), photoUrl, u.getType().name(), u.getCreatedAt());
+        return new UpdateDto(u.getId(), person(u.getUser()), u.getText(), photoUrl, u.getType().name(), u.getCreatedAt(),
+                canDelete(u, viewer));
+    }
+
+    // A person's own update, or any update for the admin. Never a STATUS line ("Amit is going to help"):
+    // those are the history of the SOS.
+    public static boolean canDelete(CaseUpdate u, User viewer) {
+        if (viewer == null || u.getType() != UpdateType.UPDATE) {
+            return false;
+        }
+        boolean mine = u.getUser() != null && u.getUser().getId().equals(viewer.getId());
+        return mine || viewer.isAdmin();
     }
 
     // ---------- clinics and helplines ----------

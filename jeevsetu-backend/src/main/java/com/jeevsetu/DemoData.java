@@ -486,6 +486,7 @@ public class DemoData implements CommandLineRunner {
 
     private void status(RescueCase c, User user, String text, LocalDateTime time) {
         CaseUpdate u = new CaseUpdate(c, user, text, UpdateType.STATUS);
+        u.setDemo(true);
         u.setCreatedAt(time);
         updateRepository.save(u);
     }
@@ -493,6 +494,7 @@ public class DemoData implements CommandLineRunner {
     // a person's update in the timeline, "hoursAgo" hours ago, maybe with a photo
     private void line(RescueCase c, User user, String text, double hoursAgo, String photo) {
         CaseUpdate u = new CaseUpdate(c, user, text, UpdateType.UPDATE);
+        u.setDemo(true);
         u.setCreatedAt(ago(hoursAgo));
         u.setPhotoId(photo == null ? null : photos.get(photo));
         updateRepository.save(u);

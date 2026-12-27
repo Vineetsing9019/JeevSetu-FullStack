@@ -52,7 +52,9 @@ public class Dtos {
     }
 
     // 2.4 One line in the timeline
-    public record UpdateDto(Long id, PersonDto user, String text, String photoUrl, String type, LocalDateTime createdAt) {
+    // canDelete = the person asking may delete this line (their own update, or any update for the admin)
+    public record UpdateDto(Long id, PersonDto user, String text, String photoUrl, String type, LocalDateTime createdAt,
+            boolean canDelete) {
     }
 
     // 2.5

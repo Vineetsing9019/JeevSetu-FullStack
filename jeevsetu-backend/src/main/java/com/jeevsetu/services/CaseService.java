@@ -32,7 +32,6 @@ import com.jeevsetu.models.Clinic;
 import com.jeevsetu.models.CloseReason;
 import com.jeevsetu.models.Problem;
 import com.jeevsetu.models.RescueCase;
-import com.jeevsetu.models.Role;
 import com.jeevsetu.models.UpdateType;
 import com.jeevsetu.models.Urgency;
 import com.jeevsetu.models.User;
@@ -50,6 +49,9 @@ public class CaseService {
     private static final double ALERT_RADIUS_KM = 10;   // people this close get "New SOS near you"
     private static final int MAX_OPEN_SOS = 5;
     private static final double CLINIC_SEARCH_KM = 50;  // look for the nearest clinics inside this box first
+    private static final double SAME_SPOT_KM = 0.1;     // "already reported here?": the same animal within 100 m ...
+    private static final int SAME_SPOT_MINUTES = 60;    // ... in the last hour
+    public static final String NEEDS_HELPER_AGAIN = "Needs a helper again: ";
     private static final int MAX_GOING = 2;             // one person can be on the way to 2 SOS at most
 
     // The helper must show a sign of life, else the SOS opens again by itself (CaseTimeoutJob):
@@ -237,7 +239,7 @@ public class CaseService {
 
         List<UpdateDto> updates = new ArrayList<>();
         for (CaseUpdate u : updateRepository.findByRescueCaseIdOrderByCreatedAtAscIdAsc(c.getId())) {
-            updates.add(mapper.update(u));
+            updates.add(mapper.update(u, viewer));
         }
 
         Map<String, Object> body = new LinkedHashMap<>();
@@ -298,6 +300,18 @@ public class CaseService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already have 5 open SOS. Close one first.");
         }
 
+        // "Someone already reported this": the same animal within 100 m in the last hour.
+        // The SOS is still sent (two people may see two animals); the app only offers "open that one".
+        Long similarId = null;
+        double[] spot = GeoUtil.box(form.latitude(), form.longitude(), SAME_SPOT_KM);
+        for (RescueCase other : caseRepository.findByRemovedFalseAndStatusInAndLatitudeBetweenAndLongitudeBetween(
+                statusesFor("ACTIVE"), spot[0], spot[1], spot[2], spot[3])) {
+            if (other.getAnimal() == animal && other.getCreatedAt().isAfter(now().minusMinutes(SAME_SPOT_MINUTES))) {
+                similarId = other.getId();
+                break;
+            }
+        }
+
         Long photoId = photoService.save(photo);       // null when there is no photo
 
         RescueCase c = new RescueCase();
@@ -318,33 +332,42 @@ public class CaseService {
 
         addStatusLine(c, me, "SOS sent");
 
-        // tell people near this place (their saved location is within 10 km).
-        // MySQL gives only the users inside a box around the SOS; the exact km is checked here.
-        int alerted = 0;
-        List<Long> told = new ArrayList<>();
-        double[] b = GeoUtil.box(c.getLatitude(), c.getLongitude(), ALERT_RADIUS_KM);
-        for (User u : userRepository.findByActiveTrueAndLatitudeBetweenAndLongitudeBetween(b[0], b[1], b[2], b[3])) {
-            if (u.getId().equals(me.getId())) {
-                continue;
-            }
-            double km = GeoUtil.distanceKm(u.getLatitude(), u.getLongitude(), c.getLatitude(), c.getLongitude());
-            if (km <= ALERT_RADIUS_KM) {
-                notificationService.notify(u, "New SOS near you: " + c.getTitle() + " (" + GeoUtil.round1(km) + " km)", link(c));
-                told.add(u.getId());
-                alerted++;
-            }
-        }
-        // the admin hears about every SOS, even far away ones
-        for (User admin : userRepository.findByRole(Role.ADMIN)) {
-            if (!told.contains(admin.getId()) && !admin.getId().equals(me.getId())) {
-                notificationService.notify(admin, "New SOS: " + c.getTitle() + " in " + c.getCity(), link(c));
-            }
-        }
+        // tell people near this place. (The admin's bell is kept for things to act on, like fake reports:
+        // the admin sees new SOS on the dashboard, and gets this alert only when they are near, like anyone.)
+        int alerted = alertNearby(c, "New SOS near you: ", null);
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("case", mapper.caseDto(c, me, null, null));
         body.put("alerted", alerted);
+        body.put("similarId", similarId);       // null = nobody reported the same animal at this spot in the last hour
         return body;
+    }
+
+    // Tells the people whose saved place is within 10 km of the SOS: "<start><title> (x km)".
+    // Not the reporter and not "skip" (the helper who just left). Returns how many people were told.
+    // MySQL gives only the users inside a box around the SOS; the exact km is checked here.
+    public int alertNearby(RescueCase c, String start, User skip) {
+        int alerted = 0;
+        double[] b = GeoUtil.box(c.getLatitude(), c.getLongitude(), ALERT_RADIUS_KM);
+        for (User u : userRepository.findByActiveTrueAndLatitudeBetweenAndLongitudeBetween(b[0], b[1], b[2], b[3])) {
+            if (u.getId().equals(c.getReporter().getId()) || (skip != null && u.getId().equals(skip.getId()))) {
+                continue;
+            }
+            double km = GeoUtil.distanceKm(u.getLatitude(), u.getLongitude(), c.getLatitude(), c.getLongitude());
+            if (km <= ALERT_RADIUS_KM) {
+                notificationService.notify(u, start + c.getTitle() + " (" + GeoUtil.round1(km) + " km)", link(c));
+                alerted++;
+            }
+        }
+        return alerted;
+    }
+
+    // "Needs a helper again" after a release by hand: sent only once per SOS (see RescueCase.alertedAgain)
+    private void alertAgainOnce(RescueCase c, User oldHelper) {
+        if (!c.isAlertedAgain()) {
+            c.setAlertedAgain(true);
+            alertNearby(c, NEEDS_HELPER_AGAIN, oldHelper);
+        }
     }
 
     // =====================================================================
@@ -420,6 +443,7 @@ public class CaseService {
             reopen(c, me, me.getFirstName() + " can't go anymore. The SOS is open again");
             notificationService.notify(c.getReporter(),
                     me.getFirstName() + " can't go to your " + c.getTitle() + " SOS anymore. It is open again.", link(c));
+            alertAgainOnce(c, helper);
         } else if (isReporter(c, me) || me.isAdmin()) {
             String who = me.isAdmin() && !isReporter(c, me) ? "The admin" : me.getFirstName();
             reopen(c, me, who + " says the helper did not come. The SOS is open again");
@@ -428,6 +452,7 @@ public class CaseService {
             if (!isReporter(c, me)) {
                 notificationService.notify(c.getReporter(), "Your " + c.getTitle() + " SOS is open again for other helpers.", link(c));
             }
+            alertAgainOnce(c, helper);
         } else {
             throw forbidden("Only the helper or the reporter can do this.");
         }
@@ -561,6 +586,13 @@ public class CaseService {
         if (c.getStatus() == CaseStatus.SAFE || c.getStatus() == CaseStatus.CLOSED) {
             throw conflict(stateMessage(c));
         }
+        // Only people who are part of this SOS can write in its timeline: the reporter, the helper
+        // (now or earlier: they have a line here already) and the admin. A stranger can't.
+        boolean partOfIt = isReporter(c, me) || isHelper(c, me) || me.isAdmin()
+                || updateRepository.existsByRescueCaseIdAndUserId(c.getId(), me.getId());
+        if (!partOfIt) {
+            throw forbidden("Only the reporter, the helper or the admin can post an update here.");
+        }
         // "last change" time, saved with a plain UPDATE (see RescueCaseRepository.touch) and BEFORE the new
         // timeline row: on MySQL, inserting the child row first makes two writers wait for each other (deadlock)
         LocalDateTime now = now();
@@ -580,7 +612,35 @@ public class CaseService {
         if (c.getHelper() != null && !isHelper(c, me)) {
             notificationService.notify(c.getHelper(), message, link(c));
         }
-        return mapper.update(update);
+        return mapper.update(update, me);
+    }
+
+    // DELETE /api/cases/{id}/updates/{updateId}: the writer deletes their own update, the admin any update
+    // (abusive words or a wrong photo). Status lines stay: they are the history of the SOS.
+    @Transactional
+    public Map<String, String> deleteUpdate(Long id, Long updateId, User me) {
+        CaseUpdate update = updateRepository.findById(updateId).orElse(null);
+        if (update == null || !update.getRescueCase().getId().equals(id)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Update not found.");
+        }
+        if (update.getType() != UpdateType.UPDATE) {
+            throw conflict("This line is part of the SOS history and can't be deleted.");
+        }
+        if (!CaseMapper.canDelete(update, me)) {
+            throw forbidden("Only the person who wrote this update or the admin can delete it.");
+        }
+        if (publicDemo && update.isDemo()) {
+            throw forbidden(AdminService.DEMO_PROTECTED);       // sample data stays for the next visitor
+        }
+        User writer = update.getUser();
+        RescueCase c = update.getRescueCase();
+        Long photoId = update.getPhotoId();
+        updateRepository.delete(update);
+        photoService.delete(photoId);
+        if (writer != null && !writer.getId().equals(me.getId())) {
+            notificationService.notify(writer, "The admin removed your update on the " + c.getTitle() + " SOS.", link(c));
+        }
+        return Map.of("message", "Update deleted.");
     }
 
     // POST /api/cases/{id}/flag: "Report as fake" (one per person)

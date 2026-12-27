@@ -16,6 +16,13 @@ public interface CaseUpdateRepository extends JpaRepository<CaseUpdate, Long> {
     @EntityGraph(attributePaths = { "user" })
     List<CaseUpdate> findByRescueCaseIdOrderByCreatedAtAscIdAsc(Long caseId);
 
+    // has this person ever had a line in this SOS's timeline? (reporter, a helper now or before, the admin)
+    boolean existsByRescueCaseIdAndUserId(Long caseId, Long userId);
+
+    // photo ids of every line in one SOS's timeline
+    @Query("select u.photoId from CaseUpdate u where u.rescueCase.id = :caseId and u.photoId is not null")
+    List<Long> findPhotoIdsOfCase(@org.springframework.data.repository.query.Param("caseId") Long caseId);
+
     // the timeline line that has this photo (with its SOS and the SOS reporter)
     @EntityGraph(attributePaths = { "rescueCase", "rescueCase.reporter" })
     Optional<CaseUpdate> findFirstByPhotoId(Long photoId);

@@ -108,6 +108,10 @@ public class RescueCase {
 
     private boolean demo;                   // sample data
 
+    // true after "needs a helper again" was sent once for a hand-made release, so pressing
+    // "I'm going" / "I can't go" again and again can't spam everyone nearby
+    private boolean alertedAgain;
+
     private LocalDateTime createdAt = LocalDateTime.now().withNano(0);
     private LocalDateTime updatedAt = LocalDateTime.now().withNano(0);
     private LocalDateTime goingAt;
@@ -201,6 +205,9 @@ public class RescueCase {
 
     public boolean isDemo() { return demo; }
     public void setDemo(boolean demo) { this.demo = demo; }
+
+    public boolean isAlertedAgain() { return alertedAgain; }
+    public void setAlertedAgain(boolean alertedAgain) { this.alertedAgain = alertedAgain; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

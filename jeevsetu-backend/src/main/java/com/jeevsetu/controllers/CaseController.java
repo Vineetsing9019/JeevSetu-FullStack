@@ -8,6 +8,7 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -113,7 +114,7 @@ public class CaseController {
         return caseService.reached(id, currentUser.get());
     }
 
-    @Operation(summary = "Helper can't go anymore (GOING -> OPEN)")
+    @Operation(summary = "Open again for other helpers (GOING -> OPEN): the helper can't go, or the reporter / admin says the helper did not come")
     @PutMapping("/api/cases/{id}/release")
     public CaseDto release(@PathVariable Long id) {
         return caseService.release(id, currentUser.get());
@@ -144,6 +145,12 @@ public class CaseController {
     public UpdateDto addUpdate(@PathVariable Long id, @Valid @ModelAttribute UpdateForm form,
                                @RequestParam(value = "photo", required = false) MultipartFile photo) {
         return caseService.addUpdate(id, currentUser.get(), form, photo);
+    }
+
+    @Operation(summary = "Delete a timeline update (your own, or any update for the admin)")
+    @DeleteMapping("/api/cases/{id}/updates/{updateId}")
+    public Map<String, String> deleteUpdate(@PathVariable Long id, @PathVariable Long updateId) {
+        return caseService.deleteUpdate(id, updateId, currentUser.get());
     }
 
     // the body is optional: { "reason": "..." }

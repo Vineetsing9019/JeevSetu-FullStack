@@ -1,6 +1,7 @@
 package com.jeevsetu.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -140,6 +141,130 @@ class CaseRulesTest {
         RescueCase after = caseRepository.findById((long) id).orElseThrow();
         assertThat(after.getVersion()).isEqualTo(before);
         assertThat(after.getFlagCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a stranger can't write in an SOS timeline (403); the reporter and the helper can")
+    void onlyPeopleOfTheSosCanPostUpdates() throws Exception {
+        String reporter = newAccount("Rahul Sharma", "tl.reporter@example.com", "9811111110");
+        String helper = newAccount("Neha Kulkarni", "tl.helper@example.com", "9811111111");
+        String stranger = newAccount("Ui Spammer", "tl.stranger@example.com", "9811111112");
+        int id = sendSos(reporter);
+
+        mvc.perform(multipart("/api/cases/{id}/updates", id).param("text", "abusive words here").header("Authorization", stranger))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Only the reporter, the helper or the admin can post an update here."));
+        mvc.perform(multipart("/api/cases/{id}/updates", id).param("text", "It is under the blue car").header("Authorization", reporter))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.canDelete").value(true));
+        mvc.perform(put("/api/cases/{id}/help", id).header("Authorization", helper)).andExpect(status().isOk());
+        mvc.perform(multipart("/api/cases/{id}/updates", id).param("text", "Stuck in traffic, 10 minutes away").header("Authorization", helper))
+                .andExpect(status().isCreated());
+        // a helper who left can still add what they saw
+        mvc.perform(put("/api/cases/{id}/release", id).header("Authorization", helper)).andExpect(status().isOk());
+        mvc.perform(multipart("/api/cases/{id}/updates", id).param("text", "My bike broke down, sorry").header("Authorization", helper))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("deleting a timeline update: the writer and the admin can, others can't, status lines never")
+    void deleteTimelineUpdate() throws Exception {
+        String reporter = newAccount("Rahul Sharma", "del.reporter@example.com", "9811111113");
+        String helper = newAccount("Neha Kulkarni", "del.helper@example.com", "9811111114");
+        String admin = login(ADMIN, "Vineet@123");
+        int id = sendSos(reporter);
+        mvc.perform(put("/api/cases/{id}/help", id).header("Authorization", helper)).andExpect(status().isOk());
+        int mine = JsonPath.read(mvc.perform(multipart("/api/cases/{id}/updates", id).param("text", "First update")
+                .header("Authorization", reporter)).andReturn().getResponse().getContentAsString(), "$.id");
+        int rude = JsonPath.read(mvc.perform(multipart("/api/cases/{id}/updates", id).param("text", "Rude words")
+                .header("Authorization", helper)).andReturn().getResponse().getContentAsString(), "$.id");
+        String page = mvc.perform(get("/api/cases/{id}", id).header("Authorization", reporter))
+                .andReturn().getResponse().getContentAsString();
+        int statusLine = JsonPath.read(page, "$.updates[0].id");
+        assertThat((Boolean) JsonPath.read(page, "$.updates[0].canDelete")).isFalse();         // "SOS sent"
+
+        // the reporter can't delete the helper's update, the helper can't delete a status line
+        mvc.perform(delete("/api/cases/{id}/updates/{u}", id, rude).header("Authorization", reporter)).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/cases/{id}/updates/{u}", id, statusLine).header("Authorization", admin)).andExpect(status().isConflict());
+        // own update: yes. The admin: any update. A wrong SOS id in the address: 404.
+        mvc.perform(delete("/api/cases/{id}/updates/{u}", id, mine).header("Authorization", reporter))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.message").value("Update deleted."));
+        mvc.perform(delete("/api/cases/{id}/updates/{u}", id + 999, rude).header("Authorization", admin)).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/cases/{id}/updates/{u}", id, rude).header("Authorization", admin)).andExpect(status().isOk());
+
+        mvc.perform(get("/api/cases/{id}", id)).andExpect(jsonPath("$.updates[?(@.text == 'Rude words')]").isEmpty())
+                .andExpect(jsonPath("$.updates[?(@.text == 'First update')]").isEmpty());
+        // the helper is told that the admin removed their update
+        mvc.perform(get("/api/notifications").header("Authorization", helper))
+                .andExpect(jsonPath("$[0].message").value("The admin removed your update on the Dog · Bleeding SOS."));
+    }
+
+    @Test
+    @DisplayName("when the helper backs out, people nearby are told it needs a helper again (once per SOS); the admin is not told about every new SOS")
+    void nearbyPeopleAreToldAgain() throws Exception {
+        String reporter = newAccount("Rahul Sharma", "again.reporter@example.com", "9811111115");
+        String helper = newAccount("Neha Kulkarni", "again.helper@example.com", "9811111116");
+        String neighbour = newAccount("Sara Khan", "again.neighbour@example.com", "9811111117");
+        mvc.perform(put("/api/me/location").header("Authorization", neighbour).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"latitude\":19.2010,\"longitude\":72.9710,\"locationName\":\"Near the SOS\"}")).andExpect(status().isOk());
+        long adminBefore = unseen(login(ADMIN, "Vineet@123"));
+        int id = sendSos(reporter);
+        // the admin's saved place is far from this SOS, so the admin's bell does not change
+        assertThat(unseen(login(ADMIN, "Vineet@123"))).isEqualTo(adminBefore);
+        long afterNew = unseen(neighbour);                                      // "New SOS near you"
+
+        mvc.perform(put("/api/cases/{id}/help", id).header("Authorization", helper)).andExpect(status().isOk());
+        mvc.perform(put("/api/cases/{id}/release", id).header("Authorization", helper)).andExpect(status().isOk());
+        assertThat(unseen(neighbour)).isEqualTo(afterNew + 1);
+        mvc.perform(get("/api/notifications").header("Authorization", neighbour))
+                .andExpect(jsonPath("$[0].message").value("Needs a helper again: Dog · Bleeding (0.2 km)"));
+
+        // a second go-and-leave on the same SOS does not alert everyone again
+        mvc.perform(put("/api/cases/{id}/help", id).header("Authorization", helper)).andExpect(status().isOk());
+        mvc.perform(put("/api/cases/{id}/release", id).header("Authorization", helper)).andExpect(status().isOk());
+        assertThat(unseen(neighbour)).isEqualTo(afterNew + 1);
+    }
+
+    private long unseen(String token) throws Exception {
+        return ((Number) JsonPath.read(mvc.perform(get("/api/notifications/count").header("Authorization", token))
+                .andReturn().getResponse().getContentAsString(), "$.count")).longValue();
+    }
+
+    @Test
+    @DisplayName("removing an SOS tells the helper and the people who reported it, not only the reporter")
+    void removeTellsEveryone() throws Exception {
+        String reporter = newAccount("Rahul Sharma", "rm.reporter@example.com", "9811111118");
+        String helper = newAccount("Neha Kulkarni", "rm.helper@example.com", "9811111119");
+        String flagger = newAccount("Sara Khan", "rm.flagger@example.com", "9811111120");
+        int id = sendSos(reporter);
+        mvc.perform(put("/api/cases/{id}/help", id).header("Authorization", helper)).andExpect(status().isOk());
+        mvc.perform(post("/api/cases/{id}/flag", id).header("Authorization", flagger)).andExpect(status().isOk());
+
+        mvc.perform(put("/api/admin/cases/{id}/remove", id).header("Authorization", login(ADMIN, "Vineet@123"))
+                .contentType(MediaType.APPLICATION_JSON).content(json("reason", "Not a real animal"))).andExpect(status().isOk());
+
+        mvc.perform(get("/api/notifications").header("Authorization", helper)).andExpect(jsonPath("$[0].message")
+                .value("The Dog · Bleeding SOS you were helping was removed by the admin: Not a real animal"));
+        mvc.perform(get("/api/notifications").header("Authorization", flagger)).andExpect(jsonPath("$[0].message")
+                .value(org.hamcrest.Matchers.startsWith("Thanks for your report: the Dog · Bleeding SOS")));
+    }
+
+    @Test
+    @DisplayName("the same animal at the same spot within the hour: the SOS is still sent, with similarId pointing at the first one")
+    void similarSosIsPointedOut() throws Exception {
+        String first = newAccount("Rahul Sharma", "same.first@example.com", "9811111121");
+        String second = newAccount("Neha Kulkarni", "same.second@example.com", "9811111122");
+        String place = "19.3456";
+        String a = mvc.perform(multipart("/api/cases").param("animal", "COW").param("problem", "ACCIDENT").param("urgency", "EMERGENCY")
+                .param("latitude", place).param("longitude", "72.8888").header("Authorization", first))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.similarId").doesNotExist()).andReturn().getResponse().getContentAsString();
+        int firstId = JsonPath.read(a, "$.case.id");
+        mvc.perform(multipart("/api/cases").param("animal", "COW").param("problem", "BLEEDING").param("urgency", "EMERGENCY")
+                .param("latitude", "19.3459").param("longitude", "72.8888").header("Authorization", second))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.similarId").value(firstId));
+        // another animal at the same place is not "the same"
+        mvc.perform(multipart("/api/cases").param("animal", "CAT").param("problem", "SICK").param("urgency", "HELP")
+                .param("latitude", place).param("longitude", "72.8888").header("Authorization", second))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.similarId").doesNotExist());
     }
 
     @Test

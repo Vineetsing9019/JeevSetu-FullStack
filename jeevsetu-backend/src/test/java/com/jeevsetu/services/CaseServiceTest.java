@@ -72,6 +72,8 @@ class CaseServiceTest {
         sos.setAnimal(Animal.DOG);
         sos.setProblem(Problem.BLEEDING);
         sos.setReporter(reporter);
+        sos.setLatitude(19.2);
+        sos.setLongitude(72.97);
         sos.setStatus(CaseStatus.OPEN);
     }
 
