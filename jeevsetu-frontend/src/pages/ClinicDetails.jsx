@@ -1,6 +1,6 @@
 // One clinic: map, type, 24x7, distance. Main button: Get directions. GET /api/clinics/{id}?lat&lng
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 
 const LinkTo = ({ to, children }) => <Link className="b b-line" to={to}>{children}</Link>;
 import { api, query, useFresh } from '../api';
@@ -8,11 +8,14 @@ import { useViewer } from '../location';
 import { CLINIC_ICON, CLINIC_TYPES, isDemoPhone } from '../meta';
 import { directionsLink, fmtKm } from '../geo';
 import { CaseMap } from '../map';
-import { AppBar, Body, Empty, Foot, LinkButton, LoadError, Loading, Screen, Tag, useTitle } from '../ui';
+import { helpChat, myPlace } from '../whatsapp';
+import { AppBar, Body, Empty, Foot, LinkButton, LoadError, Loading, Screen, Tag, WaButton, useTitle } from '../ui';
 
 export default function ClinicDetails() {
   const { id } = useParams();
-  const { viewer } = useViewer();
+  const { viewer, knowsPlace } = useViewer();
+  // opened from an SOS ("Vet clinics nearby"): { id, code, place } of that SOS, for the WhatsApp message
+  const sos = useLocation().state?.sos;
   const [k, setK] = useState(null);
   const [error, setError] = useState('');
   useTitle(k ? k.name : 'Clinic');
@@ -58,7 +61,12 @@ export default function ClinicDetails() {
             <dt>Address</dt><dd>{k.address}</dd>
             <dt>Phone</dt><dd>{demoPhone ? <>{k.phone} <small className="text-muted">(demo number)</small></> : k.phone}</dd>
           </dl>
-          {!demoPhone && <LinkButton size="sm" icon="phone" href={`tel:${k.phone}`}>Call {k.phone}</LinkButton>}
+          {!demoPhone && (
+            <span className="contact-btns">
+              <LinkButton size="sm" icon="phone" href={`tel:${k.phone}`}>Call {k.phone}</LinkButton>
+              <WaButton size="sm" href={helpChat(k, sos?.place || myPlace(viewer, knowsPlace), sos)}>WhatsApp</WaButton>
+            </span>
+          )}
         </section>
         <p className="page-hint">Call before you go: opening hours can change.</p>
       </Body>

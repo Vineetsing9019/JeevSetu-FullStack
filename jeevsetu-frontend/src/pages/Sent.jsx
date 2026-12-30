@@ -4,8 +4,8 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { useAuth } from '../auth';
 import { api } from '../api';
 import { caseTitle, placeText } from '../meta';
-import { whatsappLink } from '../shell';
-import { Body, Button, Foot, Icon, LinkButton, Loading, Screen, Thumb, Tracker, useTitle } from '../ui';
+import { sosShare } from '../whatsapp';
+import { Body, Button, Foot, Icon, Loading, Screen, Thumb, Tracker, WaButton, useTitle } from '../ui';
 
 export default function Sent() {
   useTitle('SOS sent');
@@ -51,12 +51,13 @@ export default function Sent() {
             Someone reported the same kind of animal at this spot a little earlier. <Link to={`/case/${state.similarId}`}>See that SOS</Link>. If it is the same animal, you can close yours from its page.
           </p>
         )}
+        {sosShare(c) && <p className="sent-note sent-next"><b>Next:</b> send it to your society, college or animal-lovers WhatsApp group. More people see it, help comes faster.</p>}
         <p className="sent-note">You can leave now. Open it anytime from <b>My SOS</b> to add an update or close it.</p>
       </Body>
       <Foot>
         <div className="stack">
           <Button block onClick={() => nav(`/case/${c.id}`, { replace: true })}>Track this SOS</Button>
-          <LinkButton block icon="chat" href={whatsappLink(c)}>Ask friends on WhatsApp</LinkButton>
+          <WaButton block href={sosShare(c)}>Send to a WhatsApp group</WaButton>
           <Button variant="text" block onClick={() => nav('/', { replace: true })}>Back to home</Button>
         </div>
       </Foot>

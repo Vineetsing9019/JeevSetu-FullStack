@@ -28,6 +28,8 @@ const PATHS = {
   nav: <path d="M3 11l18-8-8 18-2-8-8-2z" />,
   shield: (<><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></>),
   chat: <path d="M20 12a8 8 0 0 1-11.8 7L4 20l1.1-4A8 8 0 1 1 20 12z" />,
+  // the one WhatsApp icon: a speech bubble with a phone receiver in it
+  whatsapp: (<><path d="M20.5 12a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.1-4.3A8.5 8.5 0 1 1 20.5 12z" /><path d="M9.3 8.7c-.7 1.1 0 3.1 1.6 4.6s3.6 2.2 4.6 1.5" /></>),
   plus: <path d="M12 5v14M5 12h14" />,
   help: (<><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17.5v.01" /></>),
   logout: <path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3" />,
@@ -215,8 +217,21 @@ export function LinkButton({ variant = 'line', size, block, icon, href, children
   const outside = href.startsWith('http');
   return (
     <a className={`b b-${variant}${size === 'sm' ? ' b-sm' : ''}${block ? ' b-block' : ''} ${className}`} href={href}
-      target={outside ? '_blank' : undefined} rel={outside ? 'noreferrer' : undefined}>
+      target={outside ? '_blank' : undefined} rel={outside ? 'noopener noreferrer' : undefined}>
       {icon && <Icon name={icon} size={size === 'sm' ? 18 : 20} />}
+      {children}
+    </a>
+  );
+}
+// Every WhatsApp button in the app: outlined (never the main button), the same icon, 44 px high, opens in a
+// new tab (the WhatsApp app on a phone, WhatsApp Web on a computer). The links are built in whatsapp.js.
+// No href (not a mobile number, a closed SOS, no admin number) = no button. No children = an icon-only button.
+export function WaButton({ href, size, block, label, children, className = '', onClick }) {
+  if (!href) return null;
+  const cls = `b b-line b-wa${size === 'sm' ? ' b-sm' : ''}${block ? ' b-block' : ''}${children ? '' : ' b-wa-icon'} ${className}`;
+  return (
+    <a className={cls} href={href} target="_blank" rel="noopener noreferrer" aria-label={label} onClick={onClick}>
+      <Icon name="whatsapp" size={size === 'sm' && children ? 18 : 20} />
       {children}
     </a>
   );
@@ -486,7 +501,7 @@ export function Row({ icon, title, sub, value, onClick, to, href, danger, chevro
   );
   if (href) {
     const outside = href.startsWith('http');
-    return <a className="lrow" href={href} target={outside ? '_blank' : undefined} rel={outside ? 'noreferrer' : undefined} onClick={onClick}>{inner}</a>;
+    return <a className="lrow" href={href} target={outside ? '_blank' : undefined} rel={outside ? 'noopener noreferrer' : undefined} onClick={onClick}>{inner}</a>;
   }
   return <button type="button" className="lrow" onClick={onClick || (to ? () => nav(to) : undefined)}>{inner}</button>;
 }
@@ -610,7 +625,8 @@ function TimelinePhoto({ url, locked }) {
 }
 
 // canDelete(u) says which updates show "Delete" (the person who wrote it, or the admin); onDelete(u) asks first
-export function Timeline({ updates, locked = false, canDelete, onDelete }) {
+// shareLink(u) gives the WhatsApp link for a written update (nothing = no "Share" link on that row)
+export function Timeline({ updates, locked = false, canDelete, onDelete, shareLink }) {
   const { user } = useAuth();
   return (
     <ul className="timeline">
@@ -625,7 +641,16 @@ export function Timeline({ updates, locked = false, canDelete, onDelete }) {
             </div>
             <p>{u.text}</p>
             {u.photoUrl && <TimelinePhoto url={u.photoUrl} locked={locked} />}
-            {canDelete?.(u) && <button type="button" className="link-btn tl-del" onClick={() => onDelete(u)}>Delete</button>}
+            {(shareLink?.(u) || canDelete?.(u)) && (
+              <span className="tl-actions">
+                {shareLink?.(u) && (
+                  <a className="link-btn tl-del tl-share" href={shareLink(u)} target="_blank" rel="noopener noreferrer">
+                    <Icon name="whatsapp" size={16} /> Share on WhatsApp
+                  </a>
+                )}
+                {canDelete?.(u) && <button type="button" className="link-btn tl-del" onClick={() => onDelete(u)}>Delete</button>}
+              </span>
+            )}
           </div>
         </li>
       ))}

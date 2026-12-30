@@ -14,11 +14,11 @@ import {
 import { CHOOSE, CLINIC_OTHER, FLAG_REASON, NOTE, REMOVE_REASON, UPDATE_TEXT, checkPhoto } from '../rules';
 import { directionsLink, fmtKm, timeAgo } from '../geo';
 import { dataUrlToBlob, fitPhoto, shrinkImage } from '../photo';
-import { whatsappLink } from '../shell';
+import { contactChat, sosPlace, sosShare, updateShare } from '../whatsapp';
 import { CaseMap } from '../map';
 import {
   AppBar, Body, Button, CasePhoto, DemoTag, Empty, Field, Fold, Foot, Icon, LinkButton, LoadError, Loading, MoreButton,
-  Pick, Row, Screen, Sheet, Tag, Timeline, Tracker, UrgencyTag, useTitle,
+  Pick, Row, Screen, Sheet, Tag, Timeline, Tracker, UrgencyTag, WaButton, useTitle,
 } from '../ui';
 
 export default function CaseDetails() {
@@ -34,6 +34,7 @@ export default function CaseDetails() {
   const [sheet, setSheet] = useState(null);
   const [busy, setBusy] = useState(false);
   const [delUpdate, setDelUpdate] = useState(null); // the update the person asked to delete
+  const [posted, setPosted] = useState(''); // the update that was just posted (offered for WhatsApp)
   const c = data?.case;
   useTitle(c ? caseTitle(c) : 'SOS');
 
@@ -122,7 +123,7 @@ export default function CaseDetails() {
   const who = (p) => (p && user && p.id === user.id ? 'You' : firstName(p?.name || 'Someone'));
   const clinicName = c.clinic?.name || c.clinicOther || 'a vet clinic';
   const dirs = directionsLink(c.latitude, c.longitude);
-  const share = whatsappLink(c);
+  const share = sosShare(c); // WhatsApp link for a group; null when the SOS is closed or removed
   // a guest on the default demo place is not really there, so "100 m away" would be wrong
   // and the reporter stood next to the animal: "100 m away" on their own SOS would only confuse
   const km = knowsPlace && !isReporter ? c.distanceKm : null;
@@ -154,7 +155,7 @@ export default function CaseDetails() {
   const go = (path, title, body) => act(`/cases/${c.id}/${path}`, { method: 'PUT' }, title, body);
   let foot = null;
   if (!user) {
-    if (active) foot = <Button block onClick={() => { rememberPage(here.pathname); nav('/login', { state: { from: here.pathname } }); }}>Log in to help</Button>;
+    if (active) foot = <><WaButton href={share}>Share</WaButton><Button block onClick={() => { rememberPage(here.pathname); nav('/login', { state: { from: here.pathname } }); }}>Log in to help</Button></>;
   } else if (isAdmin) {
     if (c.removed) {
       foot = <Button block icon="restore" onClick={() => setSheet('restore')}>Restore</Button>;
@@ -168,10 +169,11 @@ export default function CaseDetails() {
     }
   } else if (!c.removed) {
     if (c.status === 'OPEN') {
-      // the reporter: tell more (outlined) or ask friends (the one main button). "Close this SOS" is the link under the status line.
+      // the reporter: ask friends on WhatsApp (outlined, a WhatsApp button is never the main one) or tell more.
+      // "Close this SOS" is the link under the status line.
       foot = isReporter
-        ? (<><Button variant="line" icon="edit" onClick={() => setSheet('update')}>Add update</Button><LinkButton variant="primary" block icon="chat" href={share}>Ask friends</LinkButton></>)
-        : (<><LinkButton icon="share" href={share}>Share</LinkButton><Button block onClick={() => setSheet('going')}>I'm going to help</Button></>);
+        ? (<><WaButton href={share}>Ask friends</WaButton><Button block icon="edit" onClick={() => setSheet('update')}>Add update</Button></>)
+        : (<><WaButton href={share}>Share</WaButton><Button block onClick={() => setSheet('going')}>I'm going to help</Button></>);
     } else if (c.status === 'GOING' && isHelper) {
       foot = c.reached
         ? (<><Button variant="line" icon="edit" onClick={() => setSheet('update')}>Update</Button><Button block onClick={() => setSheet('vet')}>I took it to a vet</Button></>)
@@ -183,11 +185,13 @@ export default function CaseDetails() {
     }
   }
 
+  // Safe: nothing is left to do, so the good news can be passed on (outlined: this page then has no main button)
+  if (!foot && !isAdmin && c.status === 'SAFE' && share) foot = <WaButton block href={share}>Share the good news</WaButton>;
+
   /* ---------- extra options, hidden behind ⋯ ---------- */
-  const more = [
-    <Row key="wa" icon="chat" title="Share on WhatsApp" href={share} onClick={shut} />,
-    <Row key="map" icon="nav" title="Open in Google Maps" href={dirs} onClick={shut} />,
-  ];
+  const more = [];
+  if (share) more.push(<Row key="wa" icon="whatsapp" title="Share on WhatsApp" sub="Send this SOS to a group or a friend" href={share} onClick={shut} />);
+  more.push(<Row key="map" icon="nav" title="Open in Google Maps" href={dirs} onClick={shut} />);
   const updateInFoot = (c.status === 'GOING' && isReporter) || (c.status === 'GOING' && isHelper && c.reached) || (c.status === 'OPEN' && isReporter && !isAdmin);
   if (canUpdate && !updateInFoot) more.push(<Row key="upd" icon="edit" title="Add an update" onClick={() => setSheet('update')} />);
   if (!isAdmin && isHelper && c.status === 'GOING') {
@@ -295,13 +299,15 @@ export default function CaseDetails() {
           )}
           <Fold icon="🕒" title="All updates" sub={`${data.updates.length} so far`}>
             {data.updates.length
-              ? <Timeline updates={data.updates} locked={c.removed} canDelete={canDelete} onDelete={(u) => { setDelUpdate(u); setSheet('delUpdate'); }} />
+              ? <Timeline updates={data.updates} locked={c.removed} canDelete={canDelete} onDelete={(u) => { setDelUpdate(u); setSheet('delUpdate'); }}
+                  shareLink={(u) => (u.type === 'STATUS' ? null : updateShare(c, u.text))} />
               : <p className="hint">No updates yet.</p>}
           </Fold>
           {data.nearClinics.length > 0 && (
             <Fold icon="🏥" title="Vet clinics nearby" sub={`Nearest is ${fmtKm(data.nearClinics[0].distanceKm)} from the animal`}>
               {data.nearClinics.map((k) => (
-                <Link key={k.id} className="lrow" to={`/clinics/${k.id}`}>
+                // the clinic page then knows which SOS this is about (its WhatsApp message carries the SOS link)
+                <Link key={k.id} className="lrow" to={`/clinics/${k.id}`} state={active ? { sos: { id: c.id, code: c.code, place: sosPlace(c) } } : undefined}>
                   <span className="row-main"><b>{k.name}</b><small>{CLINIC_TYPES[k.type]}{k.open24h ? ' · Open 24x7' : ''}</small></span>
                   <span className="row-value">{fmtKm(k.distanceKm)}</span>
                 </Link>
@@ -377,7 +383,21 @@ export default function CaseDetails() {
         <p className="sheet-text mt-2">It is taken off this SOS for everyone. This cannot be undone.</p>
       </Sheet>
 
-      {sheet === 'update' && <UpdateSheet c={c} busy={busy} setBusy={setBusy} onClose={shut} onDone={load} />}
+      {sheet === 'update' && (
+        <UpdateSheet c={c} busy={busy} setBusy={setBusy} onClose={shut} onDone={load}
+          onPosted={(text) => { setPosted(text); setSheet('posted'); }} />
+      )}
+      {/* right after posting: the update can go to a WhatsApp group too. "Done" is the main button. */}
+      <Sheet open={sheet === 'posted' && !!posted} onClose={shut} title="Update posted"
+        foot={(
+          <>
+            <WaButton href={updateShare(c, posted)} onClick={shut}>Share on WhatsApp</WaButton>
+            <Button block onClick={shut}>Done</Button>
+          </>
+        )}>
+        <p className="quote">“{posted}”</p>
+        <p className="sheet-text mt-2">Everyone who opens this SOS can see it. You can also send it to a WhatsApp group.</p>
+      </Sheet>
       {sheet === 'vet' && <VetSheet c={c} near={data.nearClinics} busy={busy} act={act} onClose={shut} />}
       {sheet === 'safe' && <SafeSheet c={c} busy={busy} act={act} onClose={shut} />}
       {sheet === 'close' && <CloseSheet c={c} busy={busy} act={act} onClose={shut} />}
@@ -392,9 +412,8 @@ export default function CaseDetails() {
    role "helper" = the reporter is looking at the helper; role "reporter" = the helper is looking at the reporter. */
 function ContactCard({ c }) {
   const { role, name, phone } = c.contact;
-  // "+91 98765-43210" -> "919876543210": keep the digits, take the last 10, put 91 (India) in front
+  // "+91 98765-43210" -> "9876543210": keep the digits, take the last 10 (the WhatsApp link is built in whatsapp.js)
   const digits = String(phone || '').replace(/\D/g, '').slice(-10);
-  const text = `Hi ${firstName(name || '')}, this is about the JeevSetu SOS ${c.code} (${caseTitle(c)}).`;
   return (
     <section className="box contact-box">
       <span className="contact-who">
@@ -404,7 +423,7 @@ function ContactCard({ c }) {
       {digits.length === 10 && (
         <span className="contact-btns">
           <LinkButton size="sm" icon="phone" href={`tel:+91${digits}`}>Call</LinkButton>
-          <LinkButton size="sm" icon="chat" href={`https://wa.me/91${digits}?text=${encodeURIComponent(text)}`}>WhatsApp</LinkButton>
+          <WaButton size="sm" href={contactChat(c)}>WhatsApp</WaButton>
         </span>
       )}
     </section>
@@ -415,7 +434,7 @@ function ContactCard({ c }) {
 // What was typed (and the photo) is kept per SOS until it is posted, so Back, X or a call coming in
 // does not lose it: open "Add update" again and it is still there.
 const updateDrafts = new Map();
-function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
+function UpdateSheet({ c, busy, setBusy, onClose, onDone, onPosted }) {
   const toast = useToast();
   const kept = updateDrafts.get(c.id);
   const { register, handleSubmit, watch, formState: { errors } } = useForm({ defaultValues: { text: kept?.text || '' } });
@@ -459,7 +478,9 @@ function UpdateSheet({ c, busy, setBusy, onClose, onDone }) {
       await api(`/cases/${c.id}/updates`, { method: 'POST', body: data });
       updateDrafts.delete(c.id);
       onClose();
-      toast.show('Update posted', 'success');
+      // the parent then offers "Share on WhatsApp" for this update (when the SOS can still be shared)
+      if (updateShare(c, form.text)) onPosted?.(form.text);
+      else toast.show('Update posted', 'success');
       onDone();
     } catch (e) {
       // 403 "Only the reporter, the helper or the admin can post an update here." (e.g. the helper was

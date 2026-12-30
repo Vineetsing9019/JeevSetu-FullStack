@@ -1,12 +1,10 @@
-// App-wide pieces: "waking up" bar, location header, location and radius sheets, share link.
+// App-wide pieces: "waking up" bar, location header, location and radius sheets. (WhatsApp links: whatsapp.js)
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BASE } from './api';
 import { useAuth } from './auth';
 import { useViewer } from './location';
 import { usePulse } from './pulse';
-import { PLACES, mapLink } from './geo';
-import { URGENCY, animal, caseTitle, placeText } from './meta';
+import { PLACES } from './geo';
 import { Icon, Pick, Sheet } from './ui';
 
 // Yellow bar while a request is slow, usually because the free online server is waking up
@@ -136,20 +134,4 @@ export function RadiusSheet({ open, onClose }) {
       ))}
     </Sheet>
   );
-}
-
-// Link to this SOS inside the app (works for people without an account too)
-export const caseLink = (c) => window.location.origin + BASE + 'case/' + c.id;
-
-// WhatsApp share text: what, how urgent, where, and the link
-export function whatsappLink(c) {
-  const text = [
-    '🆘 Animal SOS on JeevSetu (' + c.code + ')',
-    `${animal(c.animal).emoji} ${caseTitle(c)} (${URGENCY[c.urgency]?.label})`,
-    `📍 ${placeText(c)}`,
-    `Map: ${mapLink(c.latitude, c.longitude)}`,
-    `Open the SOS: ${caseLink(c)}`,
-    'Can you or a friend nearby help?',
-  ].join('\n');
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }

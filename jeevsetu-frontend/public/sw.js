@@ -13,7 +13,7 @@
 //      It never reloads a page by itself.
 //
 // Change VERSION to throw away the old saved page (the hashed assets stay: they are still valid).
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL = 'jeevsetu-shell-' + VERSION;
 const ASSETS = 'jeevsetu-assets';
 const FONTS = 'jeevsetu-fonts';

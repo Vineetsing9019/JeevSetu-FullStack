@@ -1,14 +1,19 @@
 // Helplines: public emergency numbers + demo animal helplines. GET /api/helplines?city
-// Demo rows have no Call button (the number is made up).
+// Demo rows have no Call button (the number is made up). A real mobile number also gets a WhatsApp button;
+// 112, 101, short codes and landlines never do (whatsapp.js decides).
 import { useCallback, useEffect, useState } from 'react';
 import { api, query, savedFirst, useFresh } from '../api';
 import { useAuth } from '../auth';
+import { useViewer } from '../location';
+import { helpChat, myPlace } from '../whatsapp';
 import { ALWAYS_HELPLINES, HELPLINE_ICON, HELPLINE_KINDS, isDemoPhone } from '../meta';
-import { AppBar, Body, LinkButton, LoadError, Loading, Screen, Tag, useTitle } from '../ui';
+import { AppBar, Body, LinkButton, LoadError, Loading, Screen, Tag, WaButton, useTitle } from '../ui';
 
 export default function Helplines() {
   useTitle('Helplines');
   const { user } = useAuth();
+  const { viewer, knowsPlace } = useViewer();
+  const place = myPlace(viewer, knowsPlace);
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
 
@@ -49,7 +54,12 @@ export default function Helplines() {
                 </span>
                 {isDemoPhone(h)
                   ? <Tag tone="grey">Demo number</Tag>
-                  : <LinkButton size="sm" icon="phone" href={`tel:${h.phone}`}>Call</LinkButton>}
+                  : (
+                    <span className="contact-btns">
+                      <LinkButton size="sm" icon="phone" href={`tel:${h.phone}`}>Call</LinkButton>
+                      <WaButton size="sm" href={helpChat(h, place)} label={`WhatsApp ${h.name}`} />
+                    </span>
+                  )}
               </div>
           ))}
         </div>

@@ -6,6 +6,7 @@ import { useViewer } from '../location';
 import { usePulse } from '../pulse';
 import { useToast } from '../toast';
 import { LocationSheet, RadiusSheet, radiusText } from '../shell';
+import { appShareLink, shareApp } from '../whatsapp';
 import { AppBar, Avatar, Body, Row, Screen, TabBar, useTitle } from '../ui';
 
 export default function Profile() {
@@ -60,6 +61,7 @@ export default function Profile() {
           <Row icon="clinic" title="Vet clinics near me" to="/clinics" />
           <Row icon="help" title="First aid & help" to="/help" />
           <Row icon="phone" title="Helplines" to="/helplines" />
+          <Row icon="share" title="Share JeevSetu with friends" href={appShareLink()} onClick={shareApp} />
         </div>
 
         <p className="group-label">Account</p>

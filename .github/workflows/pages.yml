@@ -38,6 +38,8 @@ jobs:
         env:
           VITE_BASE: /JeevSetu-FullStack/
           VITE_API_URL: ${{ vars.API_URL || 'https://jeevsetu-demo-api.onrender.com' }}
+          # optional: the admin's WhatsApp number (repository variable ADMIN_WHATSAPP). Empty = no "Message the admin" button.
+          VITE_ADMIN_WHATSAPP: ${{ vars.ADMIN_WHATSAPP }}
       # GitHub Pages has no "send every address to index.html" setting. So the public pages get a real
       # file each (help.html answers /help with 200: good for Google, WhatsApp previews and first visits),
       # and every other address (/case/12, /mine ...) still opens through 404.html.

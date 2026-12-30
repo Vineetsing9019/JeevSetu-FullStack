@@ -6,7 +6,8 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { useToast } from '../toast';
 import { EMAIL, LOGIN_PASSWORD } from '../rules';
-import { AppBar, Body, Button, Field, Screen, useTitle } from '../ui';
+import { adminChat } from '../whatsapp';
+import { AppBar, Body, Button, Field, Screen, WaButton, useTitle } from '../ui';
 import GuestLinks from '../components/GuestLinks';
 
 // The two demo accounts (outlined buttons, so "Log in" stays the one main button)
@@ -22,6 +23,7 @@ export default function Login() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const [error, setError] = useState('');
+  const [blocked, setBlocked] = useState(false); // the server said: this account is blocked
   const [demoBusy, setDemoBusy] = useState(''); // email of the demo chip being tried
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm();
   const busy = isSubmitting || !!demoBusy;
@@ -29,6 +31,7 @@ export default function Login() {
   async function signIn(form) {
     if (demoBusy) return; // already logging in: ignore a second tap
     setError('');
+    setBlocked(false);
     try {
       const data = await api('/auth/login', { method: 'POST', body: { email: form.email, password: form.password } });
       login(data);
@@ -41,6 +44,7 @@ export default function Login() {
         return;
       }
       setError(e.message);
+      setBlocked(e.status === 403 && /blocked/i.test(e.message || ''));
     }
   }
 
@@ -60,6 +64,8 @@ export default function Login() {
           </Field>
           <p className="right-link"><Link to="/forgot">Forgot password?</Link></p>
           {error && <p className="form-error" role="alert">{error}</p>}
+          {/* only when the site was built with an admin number (VITE_ADMIN_WHATSAPP); else nothing is shown */}
+          {blocked && <WaButton block className="mb-wa" href={adminChat('blocked')}>Message the admin on WhatsApp</WaButton>}
           <Button type="submit" block busy={busy}>{isSubmitting ? 'Logging in…' : 'Log in'}</Button>
         </form>
         <p className="center-note">New here? <Link to="/register">Create an account</Link></p>

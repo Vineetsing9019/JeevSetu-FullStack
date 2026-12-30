@@ -696,3 +696,14 @@ button.case-row:active, button.lrow:active, a.lrow:active, .track-card:active { 
 .guest-links-row a, .right-link a, .center-note a { display: inline-flex; align-items: center; min-height: 44px; }
 .place-row { min-height: 44px; }
 .user-row .link::after { inset: -15px -6px; }
+
+/* ---------- WhatsApp buttons (ui.jsx WaButton; the links are built in whatsapp.js) ----------
+   Always outlined, one icon in WhatsApp green, at least 44 px high. A button next to it (Call) gets the same height. */
+.b-wa .ic, .tl-share .ic, .lrow .row-icon .ic-wa { color: #128C7E; }
+.b-wa.b-sm, .contact-btns .b-sm { height: 44px; }
+.b-wa-icon { width: 44px; padding: 0; }
+.contact-btns { flex-wrap: wrap; flex-shrink: 0; }
+.mb-wa { margin-bottom: 14px; }
+.tl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.tl-share { gap: 6px; text-decoration: none; }
+.sent-next { margin-bottom: 6px; }
